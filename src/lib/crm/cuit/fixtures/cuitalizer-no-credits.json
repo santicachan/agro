@@ -1,0 +1,6 @@
+{
+  "type": "https://tools.ietf.org/html/rfc7807",
+  "title": "Créditos insuficientes",
+  "status": 402,
+  "detail": "No te alcanzan los créditos para esta consulta."
+}

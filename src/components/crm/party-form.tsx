@@ -6,6 +6,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Alert } from "@/components/ui/misc";
 import { saveParty, type ActionState } from "@/lib/crm/actions";
 import { searchCuit } from "@/lib/crm/cuit-actions";
+import { sourceLabel } from "@/lib/crm/cuit/map";
 import { TAX_CONDITIONS, formatCuit, isValidCuit, type TaxCondition } from "@/lib/crm/documents";
 import type { PartyRow } from "@/lib/crm/queries";
 
@@ -82,7 +83,7 @@ export function PartyForm({ kind, party, taxIdLabel }: { kind: "customer" | "sup
         purchases_email: p.purchasesEmail || fields.purchases_email,
         purchases_phone: p.purchasesPhone || fields.purchases_phone,
       });
-      setLookupHint(`Datos cargados desde ${p.source === "tangofactura" ? "el padrón público" : p.source}. Revisalos y completá lo que falte a mano.`);
+      setLookupHint(`Datos cargados desde ${sourceLabel(p.source)}. Revisalos y completá lo que falte a mano.`);
     });
   }
 

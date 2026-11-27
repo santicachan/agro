@@ -1,0 +1,21 @@
+{
+  "encontrado": true,
+  "cuit": "30546689979",
+  "cuit_formateado": "30-54668997-9",
+  "denominacion": "YPF SOCIEDAD ANONIMA",
+  "tipo_persona": "Persona Jurídica",
+  "situacion_fiscal": {
+    "iva": "Responsable Inscripto",
+    "ganancias": "Inscripto",
+    "monotributo": "No adherido",
+    "empleador": true,
+    "integrante_sociedad": false
+  },
+  "codigos_crudos": {
+    "iva": "AC",
+    "ganancias": "AC",
+    "monotributo": "NI"
+  },
+  "fuente": "AFIP",
+  "padron_snapshot_date": "2026-07-18"
+}

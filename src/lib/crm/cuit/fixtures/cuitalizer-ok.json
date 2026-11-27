@@ -1,0 +1,39 @@
+{
+  "success": true,
+  "error": null,
+  "data": {
+    "cuit": "30712345671",
+    "razonSocial": "LOGISTICA EJEMPLO SRL",
+    "tipoPersona": "JURIDICA",
+    "estadoClave": "ACTIVO",
+    "tipoClave": "CUIT",
+    "formaJuridica": "SOC. RESPONSABILIDAD LIMITADA",
+    "mesCierre": 12,
+    "actividadPrincipalId": "492299",
+    "actividadPrincipalDescripcion": "SERVICIO DE TRANSPORTE AUTOMOTOR DE CARGAS N.C.P.",
+    "domicilioCalle": "AV. COLON",
+    "domicilioNumero": "1500",
+    "domicilioLocalidad": "CORDOBA",
+    "domicilioProvincia": "CORDOBA",
+    "domicilioCp": "5000",
+    "domicilios": [
+      {
+        "tipoDomicilio": "FISCAL",
+        "estadoDomicilio": "CONFIRMADO",
+        "direccion": "AV. COLON 1500",
+        "calle": "AV. COLON",
+        "numero": "1500",
+        "piso": null,
+        "oficina": null,
+        "localidad": "CORDOBA",
+        "provincia": "CORDOBA",
+        "codigoPostal": "5000"
+      }
+    ],
+    "fechaContratoSocial": "2019-03-14",
+    "fechaNacimiento": null,
+    "erroresAfip": []
+  },
+  "cacheHit": false,
+  "creditsConsumed": 1
+}

@@ -1,0 +1,6 @@
+{
+  "type": "https://tools.ietf.org/html/rfc7807",
+  "title": "No autorizado",
+  "status": 401,
+  "detail": "Se requiere X-API-Key o Authorization Bearer token."
+}

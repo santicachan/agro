@@ -1,0 +1,14 @@
+{
+  "alcance": "registro",
+  "cuit": "30712345671",
+  "razon_social": "LOGISTICA EJEMPLO SRL",
+  "forma_legal": "SOCIEDAD DE RESPONSABILIDAD LIMITADA",
+  "jurisdiccion": "CORDOBA",
+  "ciudad": "CORDOBA",
+  "domicilio_fiscal": "AV. COLON 1500",
+  "actividad": {
+    "codigo": "492299",
+    "nombre": "SERVICIO DE TRANSPORTE AUTOMOTOR DE CARGAS N.C.P."
+  },
+  "estado_fiscal": "Responsable Inscripto"
+}

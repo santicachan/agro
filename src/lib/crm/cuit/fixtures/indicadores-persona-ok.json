@@ -1,0 +1,21 @@
+{
+  "ficha": "persona",
+  "cuit": "20123456786",
+  "nombre_completo": "JUAN PEREZ",
+  "nombre": "JUAN PEREZ",
+  "tipo_persona": "Persona Física",
+  "fiscal": {
+    "iva": "Responsable Inscripto",
+    "ganancias": "Inscripto",
+    "monotributo": "No adherido",
+    "actividad": {
+      "codigo": "011112",
+      "nombre": "Cultivo de soja"
+    },
+    "domicilio": {
+      "direccion": "CALLE FALSA 123",
+      "localidad": "ROSARIO",
+      "provincia": "SANTA FE"
+    }
+  }
+}

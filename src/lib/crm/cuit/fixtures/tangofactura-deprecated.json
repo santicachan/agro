@@ -1,0 +1,6 @@
+{
+  "errorGetData": true,
+  "errorMessage": "Sistema desactualizado o fuera de soporte",
+  "cuitSolicitada": "20123456786",
+  "innerException": "Sistema desactualizado o fuera de soporte"
+}

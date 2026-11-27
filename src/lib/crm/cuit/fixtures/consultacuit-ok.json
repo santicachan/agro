@@ -1,0 +1,21 @@
+{
+  "encontrado": true,
+  "cuit": "20123456786",
+  "cuit_formateado": "20-12345678-6",
+  "denominacion": "JUAN PEREZ",
+  "tipo_persona": "Persona Física",
+  "situacion_fiscal": {
+    "iva": "Responsable Inscripto",
+    "ganancias": "Inscripto",
+    "monotributo": "No adherido",
+    "empleador": false,
+    "integrante_sociedad": false
+  },
+  "codigos_crudos": {
+    "iva": "AC",
+    "ganancias": "AC",
+    "monotributo": "NI"
+  },
+  "fuente": "AFIP",
+  "padron_snapshot_date": "2026-10-10"
+}

@@ -108,9 +108,11 @@ Por ahora es **manual**: el número que cargás se respeta (ventas, Gestión, co
 
 En el alta de cliente, CUIT + **Buscar**. Se valida el dígito verificador y se intenta completar razón social, tipo de sociedad, provincia, localidad y actividad principal. Contactos de administración y compras quedan manuales salvo que la fuente los traiga. Todos los campos siguen editables.
 
-Fuentes:
+Fuentes (en este orden; si una falla o no trae un campo, se consulta la siguiente y se unen resultados parciales). Timeout de ~5 s por fuente. Si todas fallan, el formulario muestra: *No se pudo consultar el CUIT en este momento. Completá los datos a mano.* Nunca se muestra el error crudo del proveedor.
 
-- **Padrón público TangoFactura** (`GetContribuyenteFull`): no requiere clave, es un espejo no oficial de AFIP. Puede caerse, limitar o estar desactualizado. Es la fuente por defecto (`CUIT_PROVIDER=auto`).
-- **Padrón oficial ARCA** (`ws_sr_padron_a5` / a13): adaptador preparado, se activa con `CUIT_PROVIDER=arca_padron` y los mismos `ARCA_CERT` / `ARCA_KEY` de factura electrónica. El transporte WSAA/SOAP todavía no está conectado; si no hay datos, el formulario pide cargar a mano.
-- No se consulta CUITOnline ni se hace scraping.
+- **Cuitalizer** (`POST /api/v1/contribuyente/consultar`): primario. Requiere `CUITALIZER_API_KEY` en el entorno (Vercel). Devuelve razón social, tipo/forma jurídica, provincia, localidad, actividad y domicilio. 1 crédito por consulta.
+- **Indicadores.ar** (`GET /v1/empresa?cuit=`): fallback. Requiere `INDICADORES_API_KEY`. Un CUIT de persona responde la ficha de persona. Trae razón social/nombre, forma legal, jurisdicción (provincia), ciudad (localidad) y actividad.
+- **ConsultaCUIT** (padrón AFIP/ARCA publicado, sin clave): último fallback. Completa nombre/razón social, tipo de persona y condición IVA. **No informa provincia, localidad ni actividad.**
+- Los CUIT que empiezan con 20, 23, 24 o 27 se cargan como *Persona física*.
+- El padrón oficial de ARCA por SOAP (`ARCA_CERT` / `ARCA_KEY`) sigue preparado pero el transporte WSAA todavía no está conectado. TangoFactura dejó de estar soportado y ya no se consulta.
 
