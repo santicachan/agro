@@ -1,0 +1,51 @@
+{
+  "success": true,
+  "error": null,
+  "data": {
+    "cuit": "20123456786",
+    "razonSocial": "JUAN PEREZ",
+    "tipoPersona": "FISICA",
+    "estadoClave": "ACTIVO",
+    "tipoClave": "CUIT",
+    "formaJuridica": null,
+    "mesCierre": 12,
+    "actividadPrincipalId": "011112",
+    "actividadPrincipalDescripcion": "CULTIVO DE SOJA",
+    "domicilioCalle": "CALLE FALSA",
+    "domicilioNumero": "123",
+    "domicilioLocalidad": "CIUDAD EJEMPLO",
+    "domicilioProvincia": "PROVINCIA",
+    "domicilioCp": "1000",
+    "domicilios": [
+      {
+        "tipoDomicilio": "FISCAL",
+        "estadoDomicilio": "DECLARADO POR INTERNET",
+        "direccion": "CALLE FALSA 123",
+        "calle": "CALLE",
+        "numero": "123",
+        "piso": "0",
+        "oficina": "-",
+        "localidad": "CIUDAD EJEMPLO",
+        "provincia": "PROVINCIA",
+        "codigoPostal": "1000"
+      },
+      {
+        "tipoDomicilio": "LEGAL/REAL",
+        "estadoDomicilio": "DECLARADO POR INTERNET",
+        "direccion": "CALLE FALSA 123",
+        "calle": "CALLE",
+        "numero": "123",
+        "piso": "0",
+        "oficina": "-",
+        "localidad": "CIUDAD EJEMPLO",
+        "provincia": "PROVINCIA",
+        "codigoPostal": "1000"
+      }
+    ],
+    "fechaContratoSocial": null,
+    "fechaNacimiento": null,
+    "erroresAfip": []
+  },
+  "cacheHit": false,
+  "creditsConsumed": 1
+}

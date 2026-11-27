@@ -53,6 +53,17 @@ describe("CUIT mappers (recorded fixtures)", () => {
     expect(person.taxCondition).toBe("RI");
   });
 
+  it("maps a Cuitalizer persona-física response (redacted real shape: formaJuridica null, two domicilios)", () => {
+    const person = mapCuitalizer(PHYSICAL, FIX("cuitalizer-persona-ok.json").data as Record<string, unknown>);
+    expect(person.name).toBe("JUAN PEREZ");
+    expect(person.legalForm).toBe("Persona física");
+    expect(person.province).toBe("PROVINCIA");
+    expect(person.city).toBe("CIUDAD EJEMPLO");
+    expect(person.activity).toBe("CULTIVO DE SOJA");
+    expect(person.address).toBe("CALLE FALSA 123");
+    expect(person.source).toBe("cuitalizer");
+  });
+
   it("maps ConsultaCUIT name and tipo, without provincia/localidad/actividad", () => {
     const person = mapConsultaCuit(PHYSICAL, FIX("consultacuit-ok.json"));
     expect(person.name).toBe("JUAN PEREZ");
