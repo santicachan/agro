@@ -23,15 +23,21 @@ export function pickString(obj: Record<string, unknown>, keys: string[]): string
 
 /** Best-effort IVA condition from taxes / flags. Left blank when unsure. */
 export function inferTaxCondition(c: Record<string, unknown>, taxes: unknown[]): TaxCondition | null {
+  const situacion = asRecord(c.situacion_fiscal) ?? {};
+  const iva =
+    pickString(situacion, ["iva", "condicionIva", "condicion_iva"]) ??
+    pickString(c, ["iva", "condicionIva", "condicion_iva"]);
+  const mono =
+    pickString(situacion, ["monotributo"]) ??
+    pickString(c, ["monotributo"]) ??
+    pickString(asRecord(c.codigos_crudos) ?? {}, ["monotributo"]);
+  if (isActiveMonotributo(mono)) return "MONO";
+  if (iva && /exento/i.test(iva)) return "EX";
+  if (iva && /responsable inscripto|^ri$|^ac$/i.test(iva)) return "RI";
+
   const blob = `${JSON.stringify(c).toLowerCase()} ${JSON.stringify(taxes).toLowerCase()}`;
   if (/iva[_\s-]?exento|exento de iva/.test(blob)) return "EX";
-  if (/monotribut/.test(blob) && !/no adherido|no inscripto|"ni"/.test(blob)) {
-    // Prefer explicit monotributo membership; "No adherido" should not win.
-  }
-  if (/\bmonotributista\b|categoria de monotribut|monotributo":\s*"(?!ni|no )/i.test(blob)) return "MONO";
-  if (/monotributo":\s*"(a|b|c|d|e|f|g|h|i|j|k|at|bt|ap|ac|al|av)"/i.test(blob)) return "MONO";
   if (/iva[_\s-]?responsable inscripto|responsable inscripto/.test(blob)) return "RI";
-  if (/monotribut/.test(blob) && !/no adherido|no inscripto/.test(blob)) return "MONO";
   const ids = taxes.map((t) => {
     const rec = t && typeof t === "object" ? (t as Record<string, unknown>) : {};
     return String(rec.idImpuesto ?? rec.id ?? rec.impuesto ?? "");
@@ -40,6 +46,13 @@ export function inferTaxCondition(c: Record<string, unknown>, taxes: unknown[]):
   if (ids.includes("20") || ids.includes("32")) return "MONO";
   if (ids.includes("30")) return "RI";
   return null;
+}
+
+function isActiveMonotributo(value: string | null): boolean {
+  if (!value) return false;
+  const v = value.trim().toLowerCase();
+  if (!v || v === "ni" || v === "00" || v === "n" || v.startsWith("no ")) return false;
+  return true;
 }
 
 export function isPhysicalPersonCuit(cuit: string): boolean {

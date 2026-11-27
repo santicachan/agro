@@ -13,6 +13,16 @@ describe("CUIT helpers", () => {
     expect(pickString({ razonSocial: "Campo SRL" }, ["nombre", "razonSocial"])).toBe("Campo SRL");
     expect(inferTaxCondition({ categoria: "IVA Responsable Inscripto" }, [])).toBe("RI");
     expect(inferTaxCondition({}, [{ idImpuesto: 20 }])).toBe("MONO");
+    expect(
+      inferTaxCondition(
+        {
+          situacion_fiscal: { iva: "Responsable Inscripto", monotributo: "No adherido" },
+          codigos_crudos: { iva: "AC", monotributo: "NI", actividad_monotributo: "00" },
+        },
+        [],
+      ),
+    ).toBe("RI");
+    expect(inferTaxCondition({ situacion_fiscal: { monotributo: "Categoría C", iva: "No inscripto" } }, [])).toBe("MONO");
   });
   it("forces Persona física for prefixes 20/23/24/27", () => {
     expect(inferLegalForm("20339615897", "JURIDICA")).toBe("Persona física");
