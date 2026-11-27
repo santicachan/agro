@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FileText, Handshake, Receipt, Truck, Users } from "lucide-react";
+import { FileText, Handshake, Receipt, ShoppingCart, Truck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
@@ -15,6 +15,7 @@ const QUICK = [
   { href: "/app/comprobantes/nuevo?tipo=factura_venta", label: "Facturar", icon: FileText },
   { href: "/app/comprobantes/nuevo?tipo=recibo", label: "Cobrar", icon: Receipt },
   { href: "/app/clientes/nuevo", label: "Nuevo cliente", icon: Users },
+  { href: "/app/comprobantes/nuevo?tipo=factura_compra", label: "Compras", icon: ShoppingCart },
   { href: "/app/comprobantes/nuevo?tipo=orden_pago", label: "Pagar", icon: Truck },
 ];
 
@@ -44,7 +45,7 @@ export default async function DashboardPage() {
           </Button>
         }
       />
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {QUICK.map((q) => (
           <Button key={q.href} asChild size="lg" variant="secondary" className="h-20 flex-col gap-1">
             <Link href={q.href}>

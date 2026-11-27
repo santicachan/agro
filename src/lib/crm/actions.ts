@@ -34,6 +34,12 @@ const partySchema = z.object({
   city: optional,
   province: optional,
   notes: optional,
+  legal_form: optional,
+  activity: optional,
+  admin_email: optional,
+  admin_phone: optional,
+  purchases_email: optional,
+  purchases_phone: optional,
 });
 
 export async function saveParty(_: ActionState, formData: FormData): Promise<ActionState> {
@@ -262,6 +268,8 @@ const paymentSchema = z.object({
   currency: z.enum(["ARS", "USD", "BRL"]).optional(),
   ledger: z.enum(["blanco", "gestion"]).default("blanco"),
   notes: optional,
+  pointOfSale: z.coerce.number().int().min(1).max(99999).optional(),
+  number: z.coerce.number().int().min(1).max(99999999).optional(),
   items: z
     .array(
       z.object({

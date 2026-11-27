@@ -74,6 +74,12 @@ export interface DocumentInput {
   usdRate?: number | null;
   /** Official BCRA rate (Com. A 3500) of the issue day and the date it was published. */
   bcra?: { rate: number; date: string } | null;
+  meta?: Record<string, unknown>;
+  /**
+   * When true, keep `number` even for sales (imports). Default is false: sales are
+   * auto-numbered by the database trigger and any original number should go in meta.
+   */
+  preserveNumber?: boolean;
 }
 
 export function buildDocumentRpc(org: OrgInfo, party: PartyInfo, d: DocumentInput) {
@@ -88,7 +94,9 @@ export function buildDocumentRpc(org: OrgInfo, party: PartyInfo, d: DocumentInpu
       ledger,
       letter: letterFor(d.type, org, party, ledger),
       point_of_sale: d.pointOfSale ?? (DOC_TYPES[d.type].side === "compra" ? 1 : defaultPointOfSale(org)),
-      number: DOC_TYPES[d.type].side === "compra" ? (d.number ?? null) : null,
+      // Manual numbering: keep the number the user typed. The DB trigger only
+      // auto-assigns when this is null (optional fallback until points of sale are configured).
+      number: d.number ?? null,
       issue_date: d.issueDate,
       due_date: d.dueDate ?? null,
       currency: d.currency,
@@ -103,6 +111,7 @@ export function buildDocumentRpc(org: OrgInfo, party: PartyInfo, d: DocumentInpu
       usd_rate: d.currency === "USD" ? d.fxRate : d.usdRate && d.usdRate > 0 ? d.usdRate : (d.bcra?.rate ?? null),
       bcra_rate: d.bcra?.rate ?? null,
       bcra_rate_date: d.bcra?.date ?? null,
+      meta: d.meta ?? {},
     },
     p_lines: linesToRpc(d.lines),
     p_payments: [],
@@ -173,6 +182,9 @@ export interface PaymentInput {
    */
   applications: { invoiceId: string; amount: number; settle?: boolean }[];
   autoFxNotes?: boolean;
+  number?: number | null;
+  pointOfSale?: number;
+  meta?: Record<string, unknown>;
 }
 
 /**
@@ -328,7 +340,9 @@ export function buildPaymentRpc(org: OrgInfo, party: PartyInfo, p: PaymentInput,
       total,
       status: "issued",
       notes: p.notes ?? null,
-      meta: inForeign ? { paidCurrency: currency, paidAmount: paidForeign, paymentFx: p.fxRate } : {},
+      point_of_sale: p.pointOfSale ?? 1,
+      number: p.number ?? null,
+      meta: { ...(inForeign ? { paidCurrency: currency, paidAmount: paidForeign, paymentFx: p.fxRate } : {}), ...(p.meta ?? {}) },
     },
     p_lines: [],
     p_payments: items.map((i) => ({

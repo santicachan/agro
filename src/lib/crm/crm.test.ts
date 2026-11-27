@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeTotals, exchangeDifference, formatDocNumber, invoiceLetter, ledgerSign, runningBalance, swapTons } from "./documents";
 import { buildFECAERequest } from "./arca";
+import { buildDocumentRpc } from "./payloads";
 import { PLANS, commission, friendlyDbError, getPlan, usagePct } from "@/lib/billing/plans";
 
 describe("documents", () => {
@@ -114,5 +115,27 @@ describe("plans", () => {
   });
   it("friendly errors", () => {
     expect(friendlyDbError("PLAN_LIMIT: tu plan Gratis permite hasta 25 clientes")).toContain("Pasate a un plan superior");
+  });
+});
+
+describe("manual document numbering", () => {
+  it("keeps a user-entered sales number instead of sending null", () => {
+    const rpc = buildDocumentRpc(
+      { id: "o", base_currency: "ARS", tax_condition: "RI" },
+      { id: "p", tax_condition: "RI" },
+      { type: "factura_venta", issueDate: "2026-01-05", currency: "ARS", fxRate: 1, number: 45, pointOfSale: 2, lines: [{ description: "X", quantity: 1, unitPrice: 10, vatRate: 0 }], ledger: "gestion" },
+    );
+    expect(rpc.p_doc.number).toBe(45);
+    expect(rpc.p_doc.point_of_sale).toBe(2);
+    expect(rpc.p_doc.ledger).toBe("gestion");
+    expect(rpc.p_doc.letter).toBe("X");
+  });
+  it("leaves number null so the trigger can auto-assign", () => {
+    const rpc = buildDocumentRpc(
+      { id: "o", base_currency: "ARS", tax_condition: "RI" },
+      { id: "p", tax_condition: "RI" },
+      { type: "factura_venta", issueDate: "2026-01-05", currency: "ARS", fxRate: 1, lines: [{ description: "X", quantity: 1, unitPrice: 10, vatRate: 0 }] },
+    );
+    expect(rpc.p_doc.number).toBeNull();
   });
 });

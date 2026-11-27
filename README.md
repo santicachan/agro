@@ -14,7 +14,7 @@ Plataforma agro todo-en-uno: **precios de granos en tiempo real**, **calculadora
 |---|---|---|
 | Precios | `/precios`, `/precios/[grano]` | Datos en vivo: pizarra BCR Rosario, CBOT/CME (vía Yahoo), CEPEA Brasil, dólar mayorista y BRL. ISR 15 min + snapshots diarios |
 | Calculadoras | `/calculadoras`, `/calculadoras/[slug]` | 8 calculadoras: margen bruto, densidad de siembra, merma por humedad, costo/ha, NPK, pulverización, precio en chacra, conversor qq/t/saca/bushel |
-| CRM / Facturación | `/app/*` | Clientes, proveedores, cuenta corriente, remito → factura, facturas de compra, recibos, órdenes de pago, cheques en cartera (recibir/endosar/depositar), canje de granos, diferencia de cambio con ND/NC automática |
+| CRM / Facturación | `/app/*` | Clientes, proveedores, cuenta corriente, remito → factura, facturas de compra, recibos, órdenes de pago, cheques en cartera, canje, diferencia de cambio. Importar cuenta existente (Gestión). Numeración manual del comprobante (si se deja vacío, se asigna el siguiente). Autocompletado por CUIT |
 | ARCA | `src/lib/crm/arca.ts` | Payload `FECAESolicitar` completo y testeado; transporte SOAP/WSAA enchufable (ver pendientes) |
 | Marketplace | `/marketplace/*`, `/app/publicaciones` | Catálogo SEO, búsqueda, consultas, pedidos con comisión, verificación de vendedores, destacados pagos, fotos en Storage |
 | Monetización | `/planes`, `/app/plan` | Freemium con límites **en la base de datos**, planes Basic/Pro/Enterprise, comisión 3–8 %, destacados, Mercado Pago (suscripción + checkout) |
@@ -53,7 +53,7 @@ supabase/
 - **`create_document` RPC** graba comprobante + renglones + medios de pago + cheques + imputaciones + ND/NC de diferencia de cambio **en una sola transacción**.
 - **Precios honestos:** cada fuente puede fallar sin romper la página; se muestra qué fuente falló, se marca "Estimado" cuando la BCR publica S/C (E), y "Último guardado" cuando se usa el snapshot. Nunca se inventan precios.
 - **Regionalización:** todo lo específico de país vive en `regions.ts` (moneda, IVA, identificador fiscal, proveedor de e-invoicing). Brasil/Uruguay/Paraguay ya tienen config; falta su adaptador fiscal.
-- **UX de campo:** botones e inputs de 48 px, barra inferior en el celular, resultados de calculadoras en vivo, accesos rápidos (Facturar / Cobrar / Pagar).
+- **UX de campo:** botones e inputs de 48 px, barra inferior en el celular, resultados de calculadoras en vivo, accesos rápidos (Facturar / Cobrar / Compras / Pagar).
 
 ## Correr localmente
 
@@ -71,7 +71,7 @@ supabase db push            # aplica supabase/migrations
 psql "$DATABASE_URL" -f supabase/seed.sql
 ```
 
-Scripts: `npm test` (Vitest, 29 tests), `npm run typecheck`, `npm run lint`, `npm run build`.
+Scripts: `npm test` (Vitest, 83 tests), `npm run typecheck`, `npm run lint`, `npm run build`.
 
 ## Deploy (Vercel)
 
@@ -89,3 +89,28 @@ Scripts: `npm test` (Vitest, 29 tests), `npm run typecheck`, `npm run lint`, `np
 - **Canje → comprobante:** generar la NC/liquidación al registrar entregas de granos.
 - **Fuentes de precios con licencia** (Matba-Rofex, CME DataMine) para uso comercial a escala; las actuales son públicas.
 - Alertas de precios (tabla `price_alerts` ya creada), tests E2E (Playwright).
+
+## Importar cuenta existente (Gestión)
+
+En **Clientes → Nuevo → Importar cuenta existente** o en la ficha del cliente. Solo escribe en el ledger Gestión (Facturas X y recibos). El Excel típico por cliente tiene un bloque de productos (`CANTIDAD`, `PRODUCTO`, `PRECIO`, `TOTAL`, `FECHA`, `ENTREGAS`) y otro de pagos (`FECHA`, `MONTO`, `TC`, `USD`, `BENEFICIARIO`), a veces lado a lado, más un saldo **DEBE**. La columna **PROVEEDOR** se omite siempre: no se guarda ni se muestra. Después de leer el archivo hay una pantalla de revisión (editable) y una conciliación entre el saldo calculado y el DEBE de la planilla. La nota del caso queda en el lote (`import_batches`) y se copia a cada comprobante.
+
+Formatos: Excel/CSV (siempre), PDF de texto, fotos PNG/JPG o PDF escaneado con OCR. Sin OCR configurado, las fotos muestran “OCR no configurado” y se pueden cargar las filas a mano.
+
+### OCR (opcional)
+
+Variables: `OCR_PROVIDER=google_document_ai` o `google_vision`, `GOOGLE_CLOUD_PROJECT`, `DOCUMENT_AI_LOCATION`, `DOCUMENT_AI_PROCESSOR_ID`, `GOOGLE_APPLICATION_CREDENTIALS_JSON` o `GOOGLE_VISION_API_KEY`. Los originales no se guardan en Storage (no hay bucket privado de imports todavía).
+
+### Numeración de comprobantes
+
+Por ahora es **manual**: el número que cargás se respeta (ventas, Gestión, compras e importaciones). Si lo dejás vacío, el trigger `assign_document_number` asigna el siguiente de la serie. Cuando estén configurados los puntos de venta se puede volver a sugerir el correlativo por defecto.
+
+### Autocompletado por CUIT
+
+En el alta de cliente, CUIT + **Buscar**. Se valida el dígito verificador y se intenta completar razón social, tipo de sociedad, provincia, localidad y actividad principal. Contactos de administración y compras quedan manuales salvo que la fuente los traiga. Todos los campos siguen editables.
+
+Fuentes:
+
+- **Padrón público TangoFactura** (`GetContribuyenteFull`): no requiere clave, es un espejo no oficial de AFIP. Puede caerse, limitar o estar desactualizado. Es la fuente por defecto (`CUIT_PROVIDER=auto`).
+- **Padrón oficial ARCA** (`ws_sr_padron_a5` / a13): adaptador preparado, se activa con `CUIT_PROVIDER=arca_padron` y los mismos `ARCA_CERT` / `ARCA_KEY` de factura electrónica. El transporte WSAA/SOAP todavía no está conectado; si no hay datos, el formulario pide cargar a mano.
+- No se consulta CUITOnline ni se hace scraping.
+

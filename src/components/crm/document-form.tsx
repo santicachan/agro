@@ -90,8 +90,8 @@ export function DocumentForm({
   }, [issueDate, baseCurrency]);
   const [dueDate, setDueDate] = useState("");
   const isPurchase = DOC_TYPES[type].side === "compra";
-  const [supplierPos, setSupplierPos] = useState("");
-  const [supplierNumber, setSupplierNumber] = useState("");
+  const [docPos, setDocPos] = useState("");
+  const [docNumber, setDocNumber] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<Line[]>([emptyLine(defaultVat)]);
 
@@ -118,8 +118,8 @@ export function DocumentForm({
       sourceDocumentId: source || undefined,
       ledger,
       usdRate: Number(fxRate) > 0 ? Number(fxRate) : undefined,
-      ...(isPurchase && supplierPos ? { pointOfSale: Number(supplierPos) } : {}),
-      ...(isPurchase && supplierNumber ? { number: Number(supplierNumber) } : {}),
+      ...(docPos ? { pointOfSale: Number(docPos) } : {}),
+      ...(docNumber ? { number: Number(docNumber) } : {}),
       lines: parsedLines,
     };
     start(async () => {
@@ -178,16 +178,20 @@ export function DocumentForm({
               </Select>
             </Field>
           ) : null}
-          {isPurchase ? (
-            <>
-              <Field label="Punto de venta del proveedor" htmlFor="supplierPos" hint="Figura en el comprobante, ej. 00012">
-                <Input id="supplierPos" type="number" inputMode="numeric" min={1} max={99999} value={supplierPos} onChange={(e) => setSupplierPos(e.target.value)} />
-              </Field>
-              <Field label="Número de comprobante" htmlFor="supplierNumber" hint={gestion ? "Opcional en Gestión" : "Necesario para el Libro IVA Compras"}>
-                <Input id="supplierNumber" type="number" inputMode="numeric" min={1} value={supplierNumber} onChange={(e) => setSupplierNumber(e.target.value)} />
-              </Field>
-            </>
-          ) : null}
+          <Field
+            label={isPurchase ? "Punto de venta del proveedor" : "Punto de venta"}
+            htmlFor="docPos"
+            hint={isPurchase ? "Figura en el comprobante, ej. 00012" : "Hasta configurar los puntos de venta, lo cargás a mano. Si lo dejás vacío usamos el de la empresa (o 1)."}
+          >
+            <Input id="docPos" type="number" inputMode="numeric" min={1} max={99999} value={docPos} onChange={(e) => setDocPos(e.target.value)} />
+          </Field>
+          <Field
+            label="Número de comprobante"
+            htmlFor="docNumber"
+            hint={isPurchase && !gestion ? "Necesario para el Libro IVA Compras" : "Numeración manual. Si lo dejás vacío, el sistema asigna el siguiente número de esa serie."}
+          >
+            <Input id="docNumber" type="number" inputMode="numeric" min={1} value={docNumber} onChange={(e) => setDocNumber(e.target.value)} />
+          </Field>
           <Field label="Fecha" htmlFor="issueDate">
             <Input id="issueDate" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
           </Field>
@@ -277,7 +281,7 @@ export function DocumentForm({
             </p>
             <p className="text-2xl font-bold">{formatMoney(totals.total, currency)}</p>
           </div>
-          <Button size="lg" onClick={submit} disabled={pending || !party || (requiresSource && !source) || (type === "factura_compra" && !gestion && (!supplierPos || !supplierNumber))}>
+          <Button size="lg" onClick={submit} disabled={pending || !party || (requiresSource && !source) || (type === "factura_compra" && !gestion && (!docPos || !docNumber))}>
             {pending ? "Guardando…" : `Emitir ${gestion && type.startsWith("factura") ? `${documentLabel(type, null, "gestion").toLowerCase()} X` : DOC_TYPES[type].label.toLowerCase()}`}
           </Button>
         </CardContent>

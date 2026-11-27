@@ -16,6 +16,12 @@ export interface PartyRow {
   city: string | null;
   province: string | null;
   notes: string | null;
+  legal_form: string | null;
+  activity: string | null;
+  admin_email: string | null;
+  admin_phone: string | null;
+  purchases_email: string | null;
+  purchases_phone: string | null;
 }
 
 export interface DocumentRow {

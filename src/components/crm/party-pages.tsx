@@ -96,7 +96,18 @@ export async function PartyNewPage({ kind }: { kind: Kind }) {
   const ctx = await requireCrm();
   return (
     <>
-      <PageHeader title={`Nuevo ${COPY[kind].singular}`} />
+      <PageHeader
+        title={`Nuevo ${COPY[kind].singular}`}
+        actions={
+          kind === "customer" ? (
+            <Button asChild size="lg" variant="outline">
+              <Link href="/app/clientes/nuevo/importar">
+                <FileSpreadsheet /> Importar cuenta existente
+              </Link>
+            </Button>
+          ) : undefined
+        }
+      />
       <Card>
         <CardContent className="pt-5">
           <PartyForm kind={kind} taxIdLabel={ctx.region.taxIdLabel} />
@@ -193,9 +204,18 @@ export async function PartyDetailPage({
         title={party.name}
         description={[party.tax_id && `${ctx.region.taxIdLabel} ${party.tax_id}`, party.tax_condition && TAX_CONDITIONS[party.tax_condition], party.phone].filter(Boolean).join(" · ")}
         actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href={`${c.base}/${id}?editar=1`}>Editar</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {kind === "customer" ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href={`${c.base}/${id}/importar`}>
+                  <FileSpreadsheet /> Importar cuenta existente
+                </Link>
+              </Button>
+            ) : null}
+            <Button asChild variant="outline" size="sm">
+              <Link href={`${c.base}/${id}?editar=1`}>Editar</Link>
+            </Button>
+          </div>
         }
       />
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

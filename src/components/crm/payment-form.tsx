@@ -86,6 +86,8 @@ export function PaymentForm({
   const [currency, setCurrency] = useState(baseCurrency);
   const payInBase = currency === baseCurrency;
   const [notes, setNotes] = useState("");
+  const [docPos, setDocPos] = useState("");
+  const [docNumber, setDocNumber] = useState("");
   const [items, setItems] = useState<Item[]>([newItem()]);
   const [applied, setApplied] = useState<Record<string, string>>(() => {
     const o = settleId ? openItems.find((x) => x.id === settleId) : undefined;
@@ -149,6 +151,8 @@ export function PaymentForm({
       currency: currency as PaymentPayload["currency"],
       ledger,
       notes: notes || undefined,
+      pointOfSale: docPos ? Number(docPos) : undefined,
+      number: docNumber ? Number(docNumber) : undefined,
       items: items.map((i) => ({
         method: i.method,
         amount: Number(i.amount),
@@ -191,6 +195,12 @@ export function PaymentForm({
           </Field>
           <Field label="Fecha" htmlFor="date">
             <Input id="date" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
+          </Field>
+          <Field label="Punto de venta" htmlFor="docPos" hint="Si lo dejás vacío usamos 1.">
+            <Input id="docPos" type="number" inputMode="numeric" min={1} max={99999} value={docPos} onChange={(e) => setDocPos(e.target.value)} />
+          </Field>
+          <Field label="Número" htmlFor="docNumber" hint="Numeración manual. Si lo dejás vacío, se asigna el siguiente.">
+            <Input id="docNumber" type="number" inputMode="numeric" min={1} value={docNumber} onChange={(e) => setDocNumber(e.target.value)} />
           </Field>
           {baseCurrency !== "USD" ? (
             <Field label="Moneda del pago" htmlFor="payCurrency" hint={payInBase ? undefined : "Los dólares se pasan a pesos al tipo de cambio del día del pago y cancelan facturas en pesos."}>
