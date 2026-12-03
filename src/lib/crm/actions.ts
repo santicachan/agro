@@ -9,7 +9,9 @@ import { arcaPreflight, buildFECAERequest, getEInvoicingProvider, isArcaConfigur
 import { computeTotals, formatCuit, isValidCuit } from "./documents";
 import { chequeAdjustment } from "./cheque-adjustments";
 import { fxSettlement } from "./fx-settlement";
-import { PAYMENT_METHODS, buildDocumentRpc, buildPaymentRpc, letterFor } from "./payloads";
+import { CHEQUE_METHODS, DOC_PAYMENT_METHODS, ND_REASONS, PAYMENT_METHODS, WITHHOLDING_TYPES, buildDocumentRpc, buildPaymentRpc, letterFor } from "./payloads";
+import { parseIssuerInvoiceNumber } from "./issuer-number";
+import { notifyGuestsOfDocument } from "./notify";
 import { usdSettlementInfo } from "./queries";
 import { officialRate } from "@/lib/fx/official";
 
@@ -65,6 +67,8 @@ const lineSchema = z.object({
   unitPrice: z.coerce.number().min(0),
   vatRate: z.coerce.number().min(0),
   productId: optional,
+  lotNumber: optional,
+  lotExpiry: optional.refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v), "Vencimiento de lote inválido"),
 });
 
 const documentSchema = z.object({
@@ -81,6 +85,13 @@ const documentSchema = z.object({
   sourceDocumentId: optional,
   ledger: z.enum(["blanco", "gestion"]).default("blanco"),
   usdRate: z.coerce.number().positive().optional(),
+  paymentMethod: z.enum(DOC_PAYMENT_METHODS).optional(),
+  paymentTerms: optional,
+  issuerInvoiceNumber: optional,
+  attachmentPath: optional,
+  attachmentName: optional,
+  ndReason: z.enum(ND_REASONS).optional(),
+  ndReasonDetail: optional,
   lines: z.array(lineSchema).min(1, "Agregá al menos un renglón"),
 });
 
@@ -93,6 +104,22 @@ export async function createDocument(payload: DocumentPayload): Promise<ActionSt
   const parsed = documentSchema.safeParse(payload);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const d = parsed.data;
+  const isDebitNote = d.type === "nota_debito_venta" || d.type === "nota_debito_compra";
+  if (isDebitNote && !d.ndReason) return { error: "Elegí el motivo de la nota de débito" };
+  if (isDebitNote && d.ndReason === "otros" && !d.ndReasonDetail) return { error: "Describí el motivo de la nota de débito" };
+  if (d.paymentMethod === "canje" && !d.paymentTerms) return { error: "En canje, detallá qué se entrega en las observaciones del tipo de pago" };
+  if (d.paymentMethod === "mixto" && !d.paymentTerms) return { error: "Detallá cómo se combina el pago" };
+  // Purchases: the issuer's own number, free text. Parse "0003-00001234" into PV + número for the IVA books.
+  if (d.type.endsWith("_compra") && d.issuerInvoiceNumber) {
+    const parsedNumber = parseIssuerInvoiceNumber(d.issuerInvoiceNumber);
+    if (parsedNumber) {
+      d.pointOfSale = parsedNumber.pointOfSale;
+      d.number = parsedNumber.number;
+    } else if (d.ledger === "blanco" && d.type === "factura_compra") {
+      return { error: "Escribí el número de factura del emisor como figura en el papel, ej. 0003-00001234 (lo necesita el Libro IVA Compras)" };
+    }
+  }
+  if (d.attachmentPath && !d.attachmentPath.startsWith(`${org.id}/`)) return { error: "Adjunto inválido" };
 
   const { data: party } = await supabase.from("parties").select("id, tax_condition").eq("id", d.partyId).eq("org_id", org.id).single();
   if (!party) return { error: "Cliente/proveedor inexistente" };
@@ -131,9 +158,17 @@ export async function createDocument(payload: DocumentPayload): Promise<ActionSt
       ledger: d.ledger,
       usdRate: d.usdRate ?? null,
       lines: d.lines,
+      paymentMethod: d.paymentMethod ?? null,
+      paymentTerms: d.paymentTerms,
+      issuerInvoiceNumber: d.issuerInvoiceNumber,
+      attachmentPath: d.attachmentPath,
+      attachmentName: d.attachmentName,
+      ndReason: isDebitNote ? (d.ndReason ?? null) : null,
+      ndReasonDetail: isDebitNote ? d.ndReasonDetail : null,
     }),
   );
   if (error) return { error: friendlyDbError(error.message) };
+  await notifyGuestsOfDocument(supabase, org, id as string).catch(() => undefined);
   revalidatePath("/app/comprobantes");
   revalidatePath("/app/cuentas");
   return { ok: true, id: id as string };
@@ -276,6 +311,11 @@ const paymentSchema = z.object({
         method: z.enum(PAYMENT_METHODS),
         amount: z.coerce.number().positive("Cada medio de pago necesita un importe"),
         reference: optional,
+        notes: optional,
+        withholdingType: z.enum(WITHHOLDING_TYPES).optional(),
+        withholdingNumber: optional,
+        swapId: optional,
+        bankAccountId: optional,
         chequeId: optional,
         cheque: z
           .object({
@@ -283,7 +323,9 @@ const paymentSchema = z.object({
             number: trimmed.min(1, "Número del cheque"),
             drawerName: optional,
             drawerTaxId: optional,
-            paymentDate: trimmed.regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha de pago del cheque"),
+            // Cheque 30/60/90: if empty, the payment date is the receipt date + 30/60/90 days.
+            paymentDate: optional.refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v), "Fecha de pago del cheque"),
+            electronic: z.boolean().optional(),
           })
           .optional(),
       }),
@@ -306,7 +348,9 @@ export async function createPayment(payload: PaymentPayload): Promise<ActionStat
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const p = parsed.data;
   for (const it of p.items) {
-    if ((it.method === "cheque" || it.method === "echeq") && !it.chequeId && !it.cheque) return { error: "Completá los datos del cheque" };
+    if (CHEQUE_METHODS.includes(it.method) && !it.chequeId && !it.cheque) return { error: "Completá los datos del cheque" };
+    if (it.method === "canje" && !it.notes) return { error: "En el canje, escribí en la observación qué se entrega (ej. 30 t de soja)" };
+    if (it.method === "retencion" && !it.withholdingType) return { error: "Indicá el tipo de retención (IIBB, Ganancias, Percepción…)" };
   }
   const { data: party } = await supabase.from("parties").select("id, tax_condition").eq("id", p.partyId).eq("org_id", org.id).single();
   if (!party) return { error: "Cliente/proveedor inexistente" };
@@ -350,6 +394,7 @@ export async function createPayment(payload: PaymentPayload): Promise<ActionStat
   }
   const { data: id, error } = await supabase.rpc("create_document", args);
   if (error) return { error: friendlyDbError(error.message) };
+  await notifyGuestsOfDocument(supabase, org, id as string).catch(() => undefined);
   revalidatePath("/app/comprobantes");
   revalidatePath("/app/cheques");
   revalidatePath("/app/cuentas");

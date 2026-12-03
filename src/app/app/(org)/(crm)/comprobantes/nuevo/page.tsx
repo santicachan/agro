@@ -6,10 +6,11 @@ import { DOC_TYPES, documentLabel, type DocType } from "@/lib/crm/documents";
 import { parseLedger } from "@/lib/crm/ledger";
 import { associableDocuments, chequesInPortfolio, listParties, openItems } from "@/lib/crm/queries";
 import { officialRate } from "@/lib/fx/official";
+import { PAYMENT_METHODS } from "@/lib/crm/payloads";
 
 export const metadata = { title: "Nuevo comprobante" };
 
-export default async function NewDocumentPage({ searchParams }: { searchParams: Promise<{ tipo?: string; party?: string; origen?: string; cuenta?: string; saldar?: string }> }) {
+export default async function NewDocumentPage({ searchParams }: { searchParams: Promise<{ tipo?: string; party?: string; origen?: string; cuenta?: string; saldar?: string; medio?: string; canje?: string }> }) {
   const sp = await searchParams;
   const ledger = parseLedger(sp.cuenta);
   const gestion = ledger === "gestion";
@@ -25,10 +26,17 @@ export default async function NewDocumentPage({ searchParams }: { searchParams: 
   const partyOptions = parties.map((p) => ({ id: p.id, name: p.name }));
 
   if (type === "recibo" || type === "orden_pago") {
-    const [items, portfolio] = await Promise.all([
+    const [items, portfolio, { data: banks }, { data: swapRows }] = await Promise.all([
       sp.party ? openItems(ctx, sp.party, side, ledger) : Promise.resolve([]),
       type === "orden_pago" ? chequesInPortfolio(ctx) : Promise.resolve([]),
+      ctx.supabase.from("bank_accounts").select("id, holder, bank, alias, number, currency").eq("org_id", ctx.org.id).eq("active", true).order("holder"),
+      sp.party
+        ? ctx.supabase.from("grain_swaps").select("id, kind, crop, description, tons, unit, price_usd_t, status").eq("org_id", ctx.org.id).eq("party_id", sp.party).neq("status", "cumplido").order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] as { id: string; kind: string | null; crop: string | null; description: string | null; tons: number; unit: string | null; price_usd_t: number; status: string }[] }),
     ]);
+    const bankAccounts = (banks ?? []).map((b) => ({ id: b.id, label: [b.holder, b.bank, b.alias ?? b.number, b.currency !== "ARS" ? b.currency : null].filter(Boolean).join(" · ") }));
+    const swaps = (swapRows ?? []).map((w) => ({ id: w.id, label: `${w.description ?? w.crop ?? w.kind ?? "Canje"} · ${Number(w.tons)} ${w.unit ?? "t"} a USD ${Number(w.price_usd_t)}` }));
+    const medio = (PAYMENT_METHODS as readonly string[]).includes(sp.medio ?? "") ? (sp.medio as (typeof PAYMENT_METHODS)[number]) : undefined;
     return (
       <>
         <PageHeader
@@ -46,6 +54,10 @@ export default async function NewDocumentPage({ searchParams }: { searchParams: 
           baseCurrency={ctx.org.base_currency}
           usdRate={usdRate}
           settleId={sp.saldar}
+          bankAccounts={bankAccounts}
+          swaps={swaps}
+          initialMethod={medio}
+          initialSwapId={sp.canje}
         />
       </>
     );
@@ -81,7 +93,7 @@ export default async function NewDocumentPage({ searchParams }: { searchParams: 
         baseCurrency={ctx.org.base_currency}
         vatRates={ctx.region.vatRates}
         usdRate={usdRate}
-        associable={associable.map((a) => ({ ...a, fx_rate: Number(a.fx_rate), total: Number(a.total) }))}
+        associable={associable.map((a) => ({ ...a, fx_rate: Number(a.fx_rate), total: Number(a.total), pending: Number(a.pending) }))}
         sourceId={sp.origen}
       />
     </>

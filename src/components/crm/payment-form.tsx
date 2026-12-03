@@ -11,22 +11,34 @@ import { createPayment, getOfficialRate, type PaymentPayload } from "@/lib/crm/a
 import { fxSettlement } from "@/lib/crm/fx-settlement";
 import { DOC_TYPES, exchangeDifference, formatDocNumber, type DocType, type Letter } from "@/lib/crm/documents";
 import type { Ledger } from "@/lib/crm/ledger";
-import { PAYMENT_METHODS, PAYMENT_METHOD_LABEL, type PaymentMethod } from "@/lib/crm/payloads";
+import { CHEQUE_METHODS, PAYMENT_METHODS, PAYMENT_METHOD_LABEL, WITHHOLDING_LABEL, WITHHOLDING_TYPES, chequeDays, type WithholdingType } from "@/lib/crm/payloads";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
 import { LedgerSwitch } from "./ledger-switch";
 
-type Method = PaymentMethod;
+type Method = (typeof PAYMENT_METHODS)[number];
 const METHODS: { value: Method; label: string }[] = PAYMENT_METHODS.map((value) => ({ value, label: PAYMENT_METHOD_LABEL[value] }));
 const REFERENCE_HINT: Partial<Record<Method, string>> = {
-  granos: "Ej: 30 t soja, CP 123",
-  insumo: "Ej: 20 bidones glifosato",
-  vehiculo: "Ej: Toyota Hilux 2021, dominio AB123CD",
+  contado: "Nº de transferencia / operación",
+  tarjeta: "Nº de cupón / lote",
+  retencion: "Nº de certificado",
+  canje: "Ej: CP 123",
+};
+const addDays = (date: string, days: number) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 };
 
 interface Item {
   method: Method;
   amount: string;
   reference: string;
+  notes: string;
+  withholdingType: WithholdingType | "";
+  withholdingNumber: string;
+  bankAccountId: string;
+  swapId: string;
+  electronic: boolean;
   chequeId: string;
   bank: string;
   number: string;
@@ -52,7 +64,31 @@ interface OpenItem {
   usd_paid?: number | null;
 }
 
-const newItem = (): Item => ({ method: "transferencia", amount: "", reference: "", chequeId: "", bank: "", number: "", drawerName: "", paymentDate: "" });
+const newItem = (method: Method = "contado", swapId = ""): Item => ({
+  method,
+  amount: "",
+  reference: "",
+  notes: "",
+  withholdingType: "",
+  withholdingNumber: "",
+  bankAccountId: "",
+  swapId,
+  electronic: false,
+  chequeId: "",
+  bank: "",
+  number: "",
+  drawerName: "",
+  paymentDate: "",
+});
+
+export interface BankAccountOption {
+  id: string;
+  label: string;
+}
+export interface SwapOption {
+  id: string;
+  label: string;
+}
 
 export function PaymentForm({
   type,
@@ -64,6 +100,10 @@ export function PaymentForm({
   usdRate,
   ledger = "blanco",
   settleId,
+  bankAccounts = [],
+  swaps = [],
+  initialMethod,
+  initialSwapId,
 }: {
   type: "recibo" | "orden_pago";
   parties: { id: string; name: string }[];
@@ -75,6 +115,10 @@ export function PaymentForm({
   ledger?: Ledger;
   /** Invoice to settle (preselected, from "Cobrar y saldar"). */
   settleId?: string;
+  bankAccounts?: BankAccountOption[];
+  swaps?: SwapOption[];
+  initialMethod?: Method;
+  initialSwapId?: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -88,7 +132,7 @@ export function PaymentForm({
   const [notes, setNotes] = useState("");
   const [docPos, setDocPos] = useState("");
   const [docNumber, setDocNumber] = useState("");
-  const [items, setItems] = useState<Item[]>([newItem()]);
+  const [items, setItems] = useState<Item[]>([newItem(initialMethod ?? "contado", initialSwapId ?? "")]);
   const [applied, setApplied] = useState<Record<string, string>>(() => {
     const o = settleId ? openItems.find((x) => x.id === settleId) : undefined;
     return o ? { [o.id]: String(o.pending) } : {};
@@ -157,10 +201,15 @@ export function PaymentForm({
         method: i.method,
         amount: Number(i.amount),
         reference: i.reference || undefined,
+        notes: i.notes || undefined,
+        withholdingType: i.method === "retencion" && i.withholdingType ? i.withholdingType : undefined,
+        withholdingNumber: i.method === "retencion" ? i.withholdingNumber || undefined : undefined,
+        bankAccountId: i.bankAccountId || undefined,
+        swapId: i.method === "canje" ? i.swapId || undefined : undefined,
         chequeId: i.chequeId || undefined,
         cheque:
-          (i.method === "cheque" || i.method === "echeq") && !i.chequeId
-            ? { bank: i.bank, number: i.number, drawerName: i.drawerName || undefined, paymentDate: i.paymentDate }
+          CHEQUE_METHODS.includes(i.method) && !i.chequeId
+            ? { bank: i.bank, number: i.number, drawerName: i.drawerName || undefined, paymentDate: i.paymentDate || undefined, electronic: i.electronic }
             : undefined,
       })),
       applications: appliedRows
@@ -358,7 +407,55 @@ export function PaymentForm({
                   <Trash2 />
                 </Button>
               </div>
-              {it.method === "cheque" || it.method === "echeq" ? (
+              {it.method === "canje" ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Observación del canje (obligatoria)" htmlFor={`cn${i}`} className={swaps.length ? undefined : "sm:col-span-2"} hint="Qué se entrega: grano, cantidad, precio pactado.">
+                    <Input id={`cn${i}`} value={it.notes} onChange={(e) => updateItem(i, { notes: e.target.value })} placeholder="Ej: 30 t de soja a USD 300/t" />
+                  </Field>
+                  {swaps.length ? (
+                    <Field label="Canje registrado (opcional)" htmlFor={`sw${i}`}>
+                      <Select id={`sw${i}`} value={it.swapId} onChange={(e) => updateItem(i, { swapId: e.target.value })}>
+                        <option value="">Ninguno</option>
+                        {swaps.map((sw) => (
+                          <option key={sw.id} value={sw.id}>
+                            {sw.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  ) : null}
+                </div>
+              ) : null}
+              {it.method === "retencion" ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Tipo" htmlFor={`wt${i}`}>
+                    <Select id={`wt${i}`} value={it.withholdingType} onChange={(e) => updateItem(i, { withholdingType: e.target.value as WithholdingType | "" })}>
+                      <option value="">Elegí…</option>
+                      {WITHHOLDING_TYPES.map((w) => (
+                        <option key={w} value={w}>
+                          {WITHHOLDING_LABEL[w]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Número de certificado" htmlFor={`wn${i}`}>
+                    <Input id={`wn${i}`} value={it.withholdingNumber} onChange={(e) => updateItem(i, { withholdingNumber: e.target.value })} />
+                  </Field>
+                </div>
+              ) : null}
+              {bankAccounts.length && it.method !== "canje" && it.method !== "retencion" ? (
+                <Field label={type === "recibo" ? "Cuenta bancaria destino" : "Cuenta bancaria origen"} htmlFor={`ba${i}`}>
+                  <Select id={`ba${i}`} value={it.bankAccountId} onChange={(e) => updateItem(i, { bankAccountId: e.target.value })}>
+                    <option value="">Sin cuenta</option>
+                    {bankAccounts.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : null}
+              {CHEQUE_METHODS.includes(it.method) ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {type === "orden_pago" && portfolio.some((c) => (c.currency ?? baseCurrency) === currency) ? (
                     <Field label="Endosar cheque de cartera" htmlFor={`cq${i}`} className="sm:col-span-2">
@@ -392,9 +489,17 @@ export function PaymentForm({
                       <Field label="Librador" htmlFor={`l${i}`}>
                         <Input id={`l${i}`} value={it.drawerName} onChange={(e) => updateItem(i, { drawerName: e.target.value })} />
                       </Field>
-                      <Field label="Fecha de pago" htmlFor={`f${i}`}>
+                      <Field
+                        label="Fecha de pago"
+                        htmlFor={`f${i}`}
+                        hint={chequeDays(it.method) ? `Si la dejás vacía: ${formatDate(`${addDays(issueDate, chequeDays(it.method)!)}T12:00:00`)} (${chequeDays(it.method)} días).` : undefined}
+                      >
                         <Input id={`f${i}`} type="date" value={it.paymentDate} onChange={(e) => updateItem(i, { paymentDate: e.target.value })} />
                       </Field>
+                      <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                        <input type="checkbox" className="size-5 accent-[var(--primary)]" checked={it.electronic} onChange={(e) => updateItem(i, { electronic: e.target.checked })} />
+                        Es eCheq (cheque electrónico)
+                      </label>
                     </>
                   ) : null}
                 </div>

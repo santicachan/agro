@@ -173,7 +173,7 @@ export async function confirmImport(input: ConfirmImportInput): Promise<{ error?
             number: row.number ?? null,
             pointOfSale: row.pointOfSale ?? 1,
             meta,
-            items: [{ method: "transferencia", amount: row.amount, reference: row.beneficiary || row.description || null }],
+            items: [{ method: "contado", amount: row.amount, reference: row.beneficiary || row.description || null }],
             applications: [],
           },
           [],

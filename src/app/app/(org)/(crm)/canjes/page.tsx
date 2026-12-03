@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { Badge, EmptyState, PageHeader } from "@/components/ui/misc";
@@ -28,6 +29,7 @@ export default async function SwapsPage() {
   }
   const swaps = (data ?? []) as {
     id: string;
+    party_id: string;
     kind: string | null;
     crop: string | null;
     description: string | null;
@@ -41,7 +43,10 @@ export default async function SwapsPage() {
 
   return (
     <>
-      <PageHeader title="Canjes" description="Deudas pagadas con granos, una camioneta o insumos: registrá el compromiso y las entregas." />
+      <PageHeader
+        title="Canjes"
+        description="Deudas pagadas con granos, una camioneta o insumos: registrá el compromiso y las entregas. El canje se imputa como un medio de pago más (Canje) en el cobro o la orden de pago, en la cuenta que corresponda."
+      />
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
         <Card>
           <CardHeader>
@@ -83,6 +88,9 @@ export default async function SwapsPage() {
                   <p className="text-sm">
                     Entregado {formatNumber(Number(s.delivered_tons), 3)} {unit} · pendiente {formatNumber(pending, 3)} {unit}
                   </p>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={`/app/comprobantes/nuevo?tipo=recibo&party=${s.party_id}&medio=canje&canje=${s.id}`}>Registrar cobro con canje</Link>
+                  </Button>
                   {pending > 0 ? (
                     <form action={registerSwapDelivery} className="flex gap-2">
                       <input type="hidden" name="id" value={s.id} />

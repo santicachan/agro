@@ -13,7 +13,8 @@ import { fxSettlement } from "@/lib/crm/fx-settlement";
 import { officialRate } from "@/lib/fx/official";
 import { isArcaConfigured } from "@/lib/crm/arca";
 import { DOC_TYPES, TAX_CONDITIONS, documentLabel, formatDocNumber, type DocType } from "@/lib/crm/documents";
-import { PAYMENT_METHOD_LABEL, type PaymentMethod } from "@/lib/crm/payloads";
+import { DOC_PAYMENT_METHOD_LABEL, ND_REASON_LABEL, PAYMENT_METHOD_LABEL, WITHHOLDING_LABEL, type DocPaymentMethod, type NdReason, type PaymentMethod, type WithholdingType } from "@/lib/crm/payloads";
+import { DOCS_BUCKET } from "@/lib/crm/attachments";
 import { balancesFor, usdSettlementInfo, type DocumentRow } from "@/lib/crm/queries";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
 
@@ -34,15 +35,38 @@ export default async function DocumentPage({
   const ctx = await requireCrm();
   const { data } = await ctx.supabase
     .from("documents")
-    .select("*, parties(name, tax_id, tax_condition), document_lines(*), payment_items(*, cheques(id, bank, number, payment_date, status))")
+    .select("*, parties(name, tax_id, tax_condition), document_lines(*), payment_items(*, cheques(id, bank, number, payment_date, status, electronic), bank_accounts(holder, bank, alias, number))")
     .eq("id", id)
     .eq("org_id", ctx.org.id)
     .maybeSingle();
   if (!data) notFound();
   const doc = data as DocumentRow & {
-    document_lines: { id: string; description: string; quantity: number; unit: string; unit_price: number; vat_rate: number; net: number; vat: number }[];
-    payment_items: { id: string; method: string; amount: number; reference: string | null; currency: string | null; fx_rate: number | null; amount_currency: number | null; cheques: { id: string; bank: string; number: string; payment_date: string; status: string } | null }[];
+    document_lines: { id: string; description: string; quantity: number; unit: string; unit_price: number; vat_rate: number; net: number; vat: number; lot_number: string | null; lot_expiry: string | null }[];
+    payment_items: {
+      id: string;
+      method: string;
+      amount: number;
+      reference: string | null;
+      notes: string | null;
+      withholding_type: string | null;
+      withholding_number: string | null;
+      currency: string | null;
+      fx_rate: number | null;
+      amount_currency: number | null;
+      cheques: { id: string; bank: string; number: string; payment_date: string; status: string; electronic: boolean | null } | null;
+      bank_accounts: { holder: string; bank: string | null; alias: string | null; number: string | null } | null;
+    }[];
+    payment_method: string | null;
+    payment_terms: string | null;
+    issuer_invoice_number: string | null;
+    attachment_path: string | null;
+    attachment_name: string | null;
+    nd_reason: string | null;
+    nd_reason_detail: string | null;
+    created_at: string;
   };
+  const attachmentUrl = doc.attachment_path ? (await ctx.supabase.storage.from(DOCS_BUCKET).createSignedUrl(doc.attachment_path, 600)).data?.signedUrl ?? null : null;
+  const loadedAt = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(doc.created_at));
 
   const [source, derived, cancelledBy, cancels, balances] = await Promise.all([
     doc.source_document_id
@@ -114,7 +138,7 @@ export default async function DocumentPage({
     <>
       <PageHeader
         title={`${documentLabel(doc.type, doc.concept, doc.ledger)} ${doc.letter ?? ""} ${formatDocNumber(doc.point_of_sale, doc.number)}`}
-        description={`${formatDate(`${doc.issue_date}T12:00:00`)} · ${doc.parties?.name ?? ""} · Cuenta ${gestion ? "Gestión (interna)" : "Blanco"}`}
+        description={`${formatDate(`${doc.issue_date}T12:00:00`)} · ${doc.parties?.name ?? ""} · Cuenta ${gestion ? "Gestión (interna)" : "Blanco"} · Cargado el ${loadedAt} h`}
         actions={<PrintButton />}
       />
 
@@ -219,6 +243,45 @@ export default async function DocumentPage({
               </div>
             ) : null}
 
+            {doc.issuer_invoice_number || doc.payment_method || doc.nd_reason || attachmentUrl ? (
+              <dl className="grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-2">
+                {doc.issuer_invoice_number ? (
+                  <div>
+                    <dt className="text-muted-foreground">Nº de factura del emisor</dt>
+                    <dd className="font-medium">{doc.issuer_invoice_number}</dd>
+                  </div>
+                ) : null}
+                {doc.payment_method ? (
+                  <div>
+                    <dt className="text-muted-foreground">Tipo de pago</dt>
+                    <dd className="font-medium">
+                      {DOC_PAYMENT_METHOD_LABEL[doc.payment_method as DocPaymentMethod] ?? doc.payment_method}
+                      {doc.payment_terms ? <span className="block font-normal">{doc.payment_terms}</span> : null}
+                    </dd>
+                  </div>
+                ) : null}
+                {doc.nd_reason ? (
+                  <div>
+                    <dt className="text-muted-foreground">Motivo</dt>
+                    <dd className="font-medium">
+                      {ND_REASON_LABEL[doc.nd_reason as NdReason] ?? doc.nd_reason}
+                      {doc.nd_reason_detail ? ` — ${doc.nd_reason_detail}` : ""}
+                    </dd>
+                  </div>
+                ) : null}
+                {attachmentUrl ? (
+                  <div>
+                    <dt className="text-muted-foreground">Adjunto</dt>
+                    <dd>
+                      <a href={attachmentUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline">
+                        {doc.attachment_name ?? "Ver factura"}
+                      </a>
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+            ) : null}
+
             {doc.document_lines.length ? (
               <Table>
                 <thead>
@@ -233,7 +296,15 @@ export default async function DocumentPage({
                 <tbody>
                   {doc.document_lines.map((l) => (
                     <tr key={l.id}>
-                      <Td>{l.description}</Td>
+                      <Td>
+                        {l.description}
+                        {l.lot_number || l.lot_expiry ? (
+                          <span className="block text-xs text-muted-foreground">
+                            {l.lot_number ? `Lote ${l.lot_number}` : ""}
+                            {l.lot_expiry ? `${l.lot_number ? " · " : ""}Vence ${formatDate(`${l.lot_expiry}T12:00:00`)}` : ""}
+                          </span>
+                        ) : null}
+                      </Td>
                       <Td className="text-right">
                         {formatNumber(Number(l.quantity), 3)} {l.unit}
                       </Td>
@@ -263,7 +334,16 @@ export default async function DocumentPage({
                             {p.cheques.status === "rechazado" ? <Badge variant="destructive" className="ml-2">Rechazado</Badge> : null}
                           </>
                         ) : null}
+                        {p.cheques?.electronic ? " (eCheq)" : ""}
+                        {p.withholding_type ? ` — ${WITHHOLDING_LABEL[p.withholding_type as WithholdingType] ?? p.withholding_type}` : ""}
+                        {p.withholding_number ? ` Nº ${p.withholding_number}` : ""}
                         {p.reference ? ` — ${p.reference}` : ""}
+                        {p.notes ? <span className="block text-xs text-muted-foreground">{p.notes}</span> : null}
+                        {p.bank_accounts ? (
+                          <span className="block text-xs text-muted-foreground">
+                            Cuenta: {[p.bank_accounts.holder, p.bank_accounts.bank, p.bank_accounts.alias ?? p.bank_accounts.number].filter(Boolean).join(" · ")}
+                          </span>
+                        ) : null}
                         {p.currency && p.amount_currency != null ? (
                           <span className="block text-xs text-muted-foreground">
                             {formatMoney(Number(p.amount_currency), p.currency)} a TC {formatNumber(Number(p.fx_rate), 2)}

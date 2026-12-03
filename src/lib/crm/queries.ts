@@ -148,6 +148,8 @@ export interface StatementRow {
   cae: string | null;
   ledger: Ledger;
   usd_rate: number | null;
+  /** When it was loaded (date + time). */
+  created_at?: string | null;
 }
 
 /**
@@ -300,5 +302,10 @@ export async function associableDocuments(ctx: OrgContext, partyId: string, side
     .in("status", ["issued", "authorized"])
     .order("issue_date", { ascending: false })
     .limit(100);
-  return (data ?? []) as { id: string; type: DocType; letter: Letter | null; point_of_sale: number; number: number; issue_date: string; currency: string; fx_rate: number; total: number }[];
+  const rows = (data ?? []) as { id: string; type: DocType; letter: Letter | null; point_of_sale: number; number: number; issue_date: string; currency: string; fx_rate: number; total: number }[];
+  const pending = await balancesFor(ctx, rows.map((r) => r.id));
+  // Pending (unpaid / partially paid) first: those are the ones an NC/ND is usually applied to.
+  return rows
+    .map((r) => ({ ...r, pending: pending.get(r.id) ?? Number(r.total) }))
+    .sort((a, b) => Number(b.pending > 0.005) - Number(a.pending > 0.005));
 }
