@@ -2,6 +2,9 @@ import { Check, Landmark } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, PageHeader } from "@/components/ui/misc";
 import { SettingsForm } from "@/components/crm/settings-form";
+import { BankAccountForm } from "@/components/crm/bank-accounts";
+import { Button } from "@/components/ui/button";
+import { toggleBankAccount } from "@/lib/crm/junta-actions";
 import { requireCrm } from "@/lib/auth";
 import { isArcaConfigured } from "@/lib/crm/arca";
 import { isValidCuit } from "@/lib/crm/documents";
@@ -9,7 +12,9 @@ import { isValidCuit } from "@/lib/crm/documents";
 export const metadata = { title: "Configuración" };
 
 export default async function SettingsPage() {
-  const { org } = await requireCrm();
+  const { org, supabase, role } = await requireCrm();
+  const { data: banks } = await supabase.from("bank_accounts").select("*").eq("org_id", org.id).order("holder");
+  const isAdmin = ["owner", "admin"].includes(role);
   const cfg = (org.arca_config ?? {}) as { pointOfSale?: number; environment?: string };
   const certificate = isArcaConfigured();
   const checks = [
@@ -68,6 +73,36 @@ export default async function SettingsPage() {
           </CardContent>
         </Card>
       </div>
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Cuentas bancarias</CardTitle>
+          <CardDescription>Origen o destino de cobros y pagos (por ejemplo, la cuenta de Juan). Se eligen en cada medio de pago.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {(banks ?? []).length ? (
+            <ul className="divide-y rounded-lg border text-sm">
+              {(banks ?? []).map((b) => (
+                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                  <span>
+                    <strong>{b.holder}</strong> {[b.bank, b.account_type, b.number, b.cbu, b.alias, b.currency].filter(Boolean).join(" · ")}
+                    {!b.active ? <Badge variant="outline" className="ml-2">Inactiva</Badge> : null}
+                  </span>
+                  {isAdmin ? (
+                    <form action={toggleBankAccount}>
+                      <input type="hidden" name="id" value={b.id} />
+                      <input type="hidden" name="active" value={b.active ? "false" : "true"} />
+                      <Button size="sm" variant="ghost">{b.active ? "Desactivar" : "Activar"}</Button>
+                    </form>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">Todavía no cargaste cuentas.</p>
+          )}
+          {isAdmin ? <BankAccountForm /> : null}
+        </CardContent>
+      </Card>
     </>
   );
 }

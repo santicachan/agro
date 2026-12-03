@@ -8,6 +8,8 @@ import { usagePct } from "@/lib/billing/plans";
 import { chequesInPortfolio, partyLedgerBalances, usage } from "@/lib/crm/queries";
 import { completedDeals } from "@/lib/marketplace/deals";
 import { formatMoney } from "@/lib/format";
+import { officialRate } from "@/lib/fx/official";
+import { BcraRateCard } from "@/components/crm/bcra-rate";
 
 export const metadata = { title: "Inicio" };
 
@@ -21,7 +23,13 @@ const QUICK = [
 
 export default async function DashboardPage() {
   const ctx = await requireCrm();
-  const [balances, cheques, use, deals] = await Promise.all([partyLedgerBalances(ctx), chequesInPortfolio(ctx), usage(ctx), completedDeals(ctx)]);
+  const [balances, cheques, use, deals, bcra] = await Promise.all([
+    partyLedgerBalances(ctx),
+    chequesInPortfolio(ctx),
+    usage(ctx),
+    completedDeals(ctx),
+    ctx.org.base_currency === "ARS" ? officialRate(ctx.supabase, new Date().toISOString().slice(0, 10)).catch(() => null) : Promise.resolve(null),
+  ]);
   const totals = { blanco: { receivable: 0, payable: 0 }, gestion: { receivable: 0, payable: 0 } };
   for (const b of balances.values()) {
     for (const l of ["blanco", "gestion"] as const) {
@@ -45,6 +53,7 @@ export default async function DashboardPage() {
           </Button>
         }
       />
+      {ctx.org.base_currency === "ARS" ? <BcraRateCard initial={bcra} /> : null}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {QUICK.map((q) => (
           <Button key={q.href} asChild size="lg" variant="secondary" className="h-20 flex-col gap-1">

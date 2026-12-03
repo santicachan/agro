@@ -98,7 +98,21 @@ Formatos: Excel/CSV (siempre), PDF de texto, fotos PNG/JPG o PDF escaneado con O
 
 ### OCR (opcional)
 
-Variables: `OCR_PROVIDER=google_document_ai` o `google_vision`, `GOOGLE_CLOUD_PROJECT`, `DOCUMENT_AI_LOCATION`, `DOCUMENT_AI_PROCESSOR_ID`, `GOOGLE_APPLICATION_CREDENTIALS_JSON` o `GOOGLE_VISION_API_KEY`. Los originales no se guardan en Storage (no hay bucket privado de imports todavía).
+Variables: `OCR_PROVIDER=google_document_ai` o `google_vision`, `GOOGLE_CLOUD_PROJECT`, `DOCUMENT_AI_LOCATION`, `DOCUMENT_AI_PROCESSOR_ID`, `GOOGLE_APPLICATION_CREDENTIALS_JSON` o `GOOGLE_VISION_API_KEY`. Los originales de imports no se guardan. Las fotos/PDF de **facturas de compra** sí: bucket privado `campagrox-docs` (carpeta por org, RLS por miembro) y, si hay OCR, se precargan número del emisor, fecha y total.
+
+### Mejoras de la junta (diciembre 2026)
+
+- **Medios de pago unificados**: Contado, Efectivo, Cheque 30/60/90 (fecha de pago = emisión + N días), Canje (con observaciones, opcionalmente vinculado a un canje de `/app/canjes`), Tarjeta/Nera, más Retención (IIBB/Ganancias/Percepción/IVA/SUSS con número). Los valores viejos (`transferencia`, `cheque`, etc.) siguen válidos.
+- **Tipo de pago** en el comprobante, junto al punto de venta.
+- **Compras**: sin punto de venta; “Número de factura del emisor” libre (se interpreta `0003-00001234` para los libros); foto con cámara (`capture=environment`) o archivo.
+- **Lote y vencimiento** por renglón.
+- **NC/ND**: selector de facturas pendientes del cliente; ND exige motivo (Cheque rechazado / Diferencia de cambio / Gastos administrativos / Otros con detalle).
+- **Cuentas bancarias** (Configuración) como origen/destino de cada medio de pago.
+- **Dólar oficial BCRA** en el inicio con botón Actualizar.
+- **Libro IVA Digital ARCA** (RG 4597): TXT de comprobantes y alícuotas de ventas y compras en `/app/libros` (ver aproximaciones en la página).
+- **Portal de invitados** (`/portal`): el admin invita por email desde la ficha del cliente/proveedor. El invitado ve solo la Gestión y la Marmolada de esa parte (con fecha y hora de carga) y, si el admin lo habilita, puede editar observaciones. RLS: `party_guests`, `is_party_guest()`.
+  - Aviso por email de cada movimiento Gestión con `RESEND_API_KEY` + `NOTIFY_FROM_EMAIL` (dominio verificado en Resend). Sin proveedor, la app genera un link de ingreso para compartir por WhatsApp y registra `no_provider` en `guest_notifications`.
+  - En Supabase Auth → URL Configuration agregá `https://campagrox.vercel.app/**` a Redirect URLs.
 
 ### Numeración de comprobantes
 
@@ -110,8 +124,8 @@ En el alta de cliente, CUIT + **Buscar**. Se valida el dígito verificador y se 
 
 Fuentes (en este orden; si una falla o no trae un campo, se consulta la siguiente y se unen resultados parciales). Timeout de ~5 s por fuente. Si todas fallan, el formulario muestra: *No se pudo consultar el CUIT en este momento. Completá los datos a mano.* Nunca se muestra el error crudo del proveedor.
 
-- **Cuitalizer** (`POST /api/v1/contribuyente/consultar`): primario. Requiere `CUITALIZER_API_KEY` en el entorno (Vercel). Devuelve razón social, tipo/forma jurídica, provincia, localidad, actividad y domicilio. 1 crédito por consulta.
-- **Indicadores.ar** (`GET /v1/empresa?cuit=`): fallback. Requiere `INDICADORES_API_KEY`. Un CUIT de persona responde la ficha de persona. Trae razón social/nombre, forma legal, jurisdicción (provincia), ciudad (localidad) y actividad.
+- **Indicadores.ar** (`GET /v1/empresa?cuit=`, header `api-key`): primario. Requiere `INDICADORES_API_KEY`. 1 crédito por ficha. Un CUIT de persona responde la ficha de persona (`nombre_completo`, `fiscal.condicion`, `fiscal.iva`, `fiscal.domicilio` como texto "CALLE, LOCALIDAD, PROVINCIA"). Trae razón social/nombre, forma legal, provincia, localidad, actividad y condición IVA.
+- **Cuitalizer** (`POST /api/v1/contribuyente/consultar`): segundo. Requiere `CUITALIZER_API_KEY`. Se consulta solo si a Indicadores le faltan datos núcleo o la condición IVA. 1 crédito por consulta.
 - **ConsultaCUIT** (padrón AFIP/ARCA publicado, sin clave): último fallback. Completa nombre/razón social, tipo de persona y condición IVA. **No informa provincia, localidad ni actividad.**
 - Los CUIT que empiezan con 20, 23, 24 o 27 se cargan como *Persona física*.
 - El padrón oficial de ARCA por SOAP (`ARCA_CERT` / `ARCA_KEY`) sigue preparado pero el transporte WSAA todavía no está conectado. TangoFactura dejó de estar soportado y ya no se consulta.

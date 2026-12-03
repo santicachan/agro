@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/misc";
 import { requireCrm } from "@/lib/auth";
 import { BOOKS, buildBook, periodLabel, periodRange } from "@/lib/books/books";
 import { loadPeriodDocuments } from "@/lib/books/load";
+import { ARCA_FILES } from "@/lib/books/arca-txt";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -129,6 +130,30 @@ export default async function BooksPage({ searchParams }: { searchParams: Promis
           </Card>
         ))}
       </div>
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-lg">
+            <FileDown className="size-5 text-primary" aria-hidden /> Libro IVA Digital ARCA (TXT)
+          </CardTitle>
+          <CardDescription>
+            Archivos para importar en “Mis Comprobantes / Libro IVA Digital” (RG 4597), por mes. Aproximaciones: percepciones e impuestos internos van todos a “Otros
+            tributos”, código de operación “0” (o “E” si es todo exento), y los comprobantes C y las compras B no llevan alícuotas. Revisalos con tu contadora antes de presentar.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          {month ? (
+            ARCA_FILES.map((f) => (
+              <Button key={f.id} asChild size="sm" variant="outline">
+                <a href={`/app/libros/descargar?libro=${f.id}&formato=txt&${qs}`}>
+                  <Download /> {f.title}
+                </a>
+              </Button>
+            ))
+          ) : (
+            <p className="text-sm text-muted-foreground">Elegí un mes para generar los TXT.</p>
+          )}
+        </CardContent>
+      </Card>
       <p className="mt-6 text-xs text-muted-foreground">
         Importes en {cur}; los comprobantes en dólares se convierten al tipo de cambio de cada comprobante y las notas de crédito restan. Las retenciones, percepciones y saldos de períodos
         anteriores no están incluidos: confirmalos con tu contadora.

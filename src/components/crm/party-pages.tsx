@@ -2,9 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FileDown, FileSpreadsheet, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/form";
-import { Badge, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/misc";
+import { Alert, Badge, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/misc";
+import { updateGuest } from "@/lib/crm/junta-actions";
+import { site } from "@/lib/site";
+import { GuestInviteForm, GuestLinkButton } from "./guest-panel";
 import { requireCrm } from "@/lib/auth";
 import { DOC_TYPES, TAX_CONDITIONS, documentLabel, formatDocNumber, runningBalance } from "@/lib/crm/documents";
 import { LEDGERS, type Ledger, type LedgerView, type ViewCurrency } from "@/lib/crm/ledger";
@@ -322,8 +325,74 @@ export async function PartyDetailPage({
           }).toString()}
         />
       )}
+      {["owner", "admin"].includes(ctx.role) ? <GuestsCard ctx={ctx} partyId={id} /> : null}
     </>
   );
+}
+
+async function GuestsCard({ ctx, partyId }: { ctx: Awaited<ReturnType<typeof requireCrm>>; partyId: string }) {
+  const [{ data: guests }, { data: notes }] = await Promise.all([
+    ctx.supabase.from("party_guests").select("id, email, can_edit, notify, revoked_at, last_login_at, created_at").eq("party_id", partyId).eq("org_id", ctx.org.id).order("created_at"),
+    ctx.supabase.from("guest_notifications").select("status, created_at, guest_id").eq("org_id", ctx.org.id).order("created_at", { ascending: false }).limit(50),
+  ]);
+  const active = (guests ?? []).filter((g) => !g.revoked_at);
+  const providerMissing = (notes ?? []).some((n) => n.status === "no_provider");
+  return (
+    <Card className="mt-6">
+      <CardHeader>
+        <CardTitle>Portal del cliente (invitados)</CardTitle>
+        <CardDescription>
+          Los invitados entran a {site.url}/portal y ven solo la cuenta Gestión de esta ficha y la Marmolada (saldos), con fecha y hora de cada movimiento. Les avisamos por mail cuando
+          cargás un movimiento en Gestión.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {providerMissing ? (
+          <Alert tone="warning">Los avisos por mail no se están enviando: falta configurar el proveedor de email (RESEND_API_KEY y NOTIFY_FROM_EMAIL).</Alert>
+        ) : null}
+        {active.length ? (
+          <ul className="divide-y rounded-lg border">
+            {active.map((g) => (
+              <li key={g.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-medium">{g.email}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {g.can_edit ? "Puede modificar" : "Solo lectura"} · {g.notify ? "Recibe avisos" : "Sin avisos"} ·{" "}
+                    {g.last_login_at ? `Último ingreso ${formatDateTime(g.last_login_at)}` : "Todavía no ingresó"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-start gap-1">
+                  <form action={updateGuest}>
+                    <input type="hidden" name="id" value={g.id} />
+                    <input type="hidden" name="action" value={g.can_edit ? "revoke_edit" : "grant_edit"} />
+                    <Button size="sm" variant="outline">{g.can_edit ? "Quitar permiso de modificar" : "Dar permiso de modificar"}</Button>
+                  </form>
+                  <form action={updateGuest}>
+                    <input type="hidden" name="id" value={g.id} />
+                    <input type="hidden" name="action" value="toggle_notify" />
+                    <Button size="sm" variant="ghost">{g.notify ? "Pausar avisos" : "Activar avisos"}</Button>
+                  </form>
+                  <form action={updateGuest}>
+                    <input type="hidden" name="id" value={g.id} />
+                    <input type="hidden" name="action" value="revoke" />
+                    <Button size="sm" variant="ghost" className="text-destructive">Quitar acceso</Button>
+                  </form>
+                  <GuestLinkButton id={g.id} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nadie invitado todavía.</p>
+        )}
+        <GuestInviteForm partyId={partyId} />
+      </CardContent>
+    </Card>
+  );
+}
+
+function formatDateTime(v: string) {
+  return new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(v));
 }
 
 function Reconciliation({ statements, cur, kind }: { statements: Record<Ledger, { total: number }>; cur: string; kind: Kind }) {
@@ -425,7 +494,10 @@ function StatementCard({
                 const informative = m.amount === 0 && m.total === 0;
                 return (
                   <tr key={m.document_id} className={informative ? "text-muted-foreground" : undefined}>
-                    <Td className="whitespace-nowrap">{formatDate(`${m.issue_date}T12:00:00`)}</Td>
+                    <Td className="whitespace-nowrap">
+                      {formatDate(`${m.issue_date}T12:00:00`)}
+                      {m.created_at ? <span className="block text-xs text-muted-foreground">cargado {formatDateTime(m.created_at)}</span> : null}
+                    </Td>
                     <Td>
                       <Link href={`/app/comprobantes/${m.document_id}`} className="font-medium hover:underline">
                         {documentLabel(m.type, m.concept, m.ledger)} {m.letter ?? ""} {formatDocNumber(m.point_of_sale, m.number)}

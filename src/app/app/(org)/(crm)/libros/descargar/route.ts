@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireCrm } from "@/lib/auth";
 import { BOOKS, buildBook, buildStatementBook, isBookId, periodLabel, periodRange, type Book } from "@/lib/books/books";
 import { loadPeriodDocuments } from "@/lib/books/load";
+import { buildArcaFile, isArcaFile } from "@/lib/books/arca-txt";
 import { booksToPdf, booksToXlsx } from "@/lib/books/render";
 import { DOC_TYPES, formatDocNumber } from "@/lib/crm/documents";
 import { parseLedger } from "@/lib/crm/ledger";
@@ -24,6 +25,7 @@ const slug = (s: string) =>
 
 /**
  * GET /app/libros/descargar?libro=iva-ventas|...|todos|cuenta-corriente&formato=xlsx|pdf&anio=2026&mes=11
+ * ARCA TXT: libro=arca-ventas-cbte|arca-ventas-alicuotas|arca-compras-cbte|arca-compras-alicuotas&anio=&mes=
  * Cuenta corriente: &parte=<id>&desde=&hasta=
  */
 export async function GET(req: Request) {
@@ -35,6 +37,27 @@ export async function GET(req: Request) {
   const cur = ctx.org.base_currency;
   let books: Book[];
   let filename: string;
+
+  if (isArcaFile(libro)) {
+    // ARCA Libro IVA Digital (RG 4597) fixed-width TXT, Blanco only.
+    const year = Number(url.searchParams.get("anio")) || new Date().getFullYear();
+    const monthParam = Number(url.searchParams.get("mes"));
+    const month = monthParam >= 1 && monthParam <= 12 ? monthParam : null;
+    if (!month) return NextResponse.json({ error: "El Libro IVA Digital es mensual: elegí un mes." }, { status: 400 });
+    const { from, to } = periodRange(year, month);
+    const { docs } = await loadPeriodDocuments(ctx, from, to);
+    const out = buildArcaFile(libro, docs);
+    const name = `${libro.replace("arca-", "LIBRO_IVA_DIGITAL_").replaceAll("-", "_").toUpperCase()}_${year}${String(month).padStart(2, "0")}`;
+    return new NextResponse(out.content, {
+      headers: {
+        "Content-Type": "text/plain; charset=us-ascii",
+        "Content-Disposition": `attachment; filename="${name}.txt"`,
+        "Cache-Control": "private, no-store",
+        "X-Registros": String(out.count),
+        "X-Omitidos": String(out.skipped.length),
+      },
+    });
+  }
 
   if (libro === "cuenta-corriente") {
     const partyId = url.searchParams.get("parte") ?? "";
