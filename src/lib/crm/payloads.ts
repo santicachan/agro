@@ -37,7 +37,9 @@ export function letterFor(type: DocType, org: OrgInfo, party: PartyInfo, ledger:
   return ledgerLetter(ledger, fiscal);
 }
 
-export function linesToRpc(lines: (LineInput & { unit?: string; productId?: string | null })[]) {
+export type LineRpcInput = LineInput & { unit?: string; productId?: string | null; lotNumber?: string | null; lotExpiry?: string | null };
+
+export function linesToRpc(lines: LineRpcInput[]) {
   return lines.map((l) => {
     const net = r2(l.quantity * l.unitPrice);
     return {
@@ -49,6 +51,8 @@ export function linesToRpc(lines: (LineInput & { unit?: string; productId?: stri
       vat_rate: l.vatRate,
       net,
       vat: r2((net * l.vatRate) / 100),
+      lot_number: l.lotNumber || null,
+      lot_expiry: l.lotExpiry || null,
     };
   });
 }
@@ -65,7 +69,18 @@ export interface DocumentInput {
   otherTaxes?: number;
   notes?: string | null;
   sourceDocumentId?: string | null;
-  lines: (LineInput & { unit?: string; productId?: string | null })[];
+  lines: LineRpcInput[];
+  /** How the document is paid (unified medio de pago) and the exact terms. */
+  paymentMethod?: DocPaymentMethod | null;
+  paymentTerms?: string | null;
+  /** Purchase invoices: the issuer's invoice number as printed (free text). */
+  issuerInvoiceNumber?: string | null;
+  attachmentPath?: string | null;
+  attachmentName?: string | null;
+  /** Debit notes: required reason. */
+  ndReason?: NdReason | null;
+  ndReasonDetail?: string | null;
+  bankAccountId?: string | null;
   /** For NC: cancel this amount (in the source invoice currency) of the source invoice. */
   applyToSource?: number | null;
   /** Blanco (formal) or Gestión (internal, Factura X). */
@@ -112,6 +127,14 @@ export function buildDocumentRpc(org: OrgInfo, party: PartyInfo, d: DocumentInpu
       bcra_rate: d.bcra?.rate ?? null,
       bcra_rate_date: d.bcra?.date ?? null,
       meta: d.meta ?? {},
+      payment_method: d.paymentMethod ?? null,
+      payment_terms: d.paymentTerms ?? null,
+      issuer_invoice_number: d.issuerInvoiceNumber ?? null,
+      attachment_path: d.attachmentPath ?? null,
+      attachment_name: d.attachmentName ?? null,
+      nd_reason: d.ndReason ?? null,
+      nd_reason_detail: d.ndReasonDetail ?? null,
+      bank_account_id: d.bankAccountId ?? null,
     },
     p_lines: linesToRpc(d.lines),
     p_payments: [],
@@ -141,25 +164,75 @@ export interface InvoiceForPayment {
   usd_paid?: number | null;
 }
 
-export const PAYMENT_METHODS = ["transferencia", "efectivo", "cheque", "echeq", "retencion", "granos", "insumo", "vehiculo"] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/**
+ * Unified medios de pago, the same list everywhere (facturar, cobrar, orden de pago).
+ * "retencion" is only offered in cobros / órdenes de pago (withholdings).
+ */
+export const UNIFIED_PAYMENT_METHODS = ["contado", "efectivo", "cheque_30", "cheque_60", "cheque_90", "canje", "tarjeta"] as const;
+export type UnifiedPaymentMethod = (typeof UNIFIED_PAYMENT_METHODS)[number];
+/** Methods accepted for new cobros / pagos. */
+export const PAYMENT_METHODS = [...UNIFIED_PAYMENT_METHODS, "retencion"] as const;
+/** Old values still present in existing rows (shown, not offered). */
+export const LEGACY_PAYMENT_METHODS = ["transferencia", "cheque", "echeq", "granos", "insumo", "vehiculo"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number] | (typeof LEGACY_PAYMENT_METHODS)[number];
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
-  transferencia: "Transferencia",
+  contado: "Contado",
   efectivo: "Efectivo",
+  cheque_30: "Cheque 30 días",
+  cheque_60: "Cheque 60 días",
+  cheque_90: "Cheque 90 días",
+  canje: "Canje",
+  tarjeta: "Tarjeta / Nera",
+  retencion: "Retención / percepción",
+  transferencia: "Transferencia",
   cheque: "Cheque",
   echeq: "eCheq",
-  retencion: "Retención",
   granos: "Granos (canje)",
   insumo: "Insumo",
   vehiculo: "Vehículo",
+};
+/** Document-level "Tipo de pago": a unified method or a combination of several. */
+export const DOC_PAYMENT_METHODS = [...UNIFIED_PAYMENT_METHODS, "mixto"] as const;
+export type DocPaymentMethod = (typeof DOC_PAYMENT_METHODS)[number];
+export const DOC_PAYMENT_METHOD_LABEL: Record<DocPaymentMethod, string> = {
+  ...(Object.fromEntries(UNIFIED_PAYMENT_METHODS.map((m) => [m, PAYMENT_METHOD_LABEL[m]])) as Record<UnifiedPaymentMethod, string>),
+  mixto: "Combinado (detallar abajo)",
+};
+export const CHEQUE_METHODS: readonly string[] = ["cheque", "echeq", "cheque_30", "cheque_60", "cheque_90"];
+export const chequeDays = (m: string) => (m === "cheque_30" ? 30 : m === "cheque_60" ? 60 : m === "cheque_90" ? 90 : null);
+
+export const WITHHOLDING_TYPES = ["iibb", "ganancias", "percepcion", "iva", "suss", "otra"] as const;
+export type WithholdingType = (typeof WITHHOLDING_TYPES)[number];
+export const WITHHOLDING_LABEL: Record<WithholdingType, string> = {
+  iibb: "Retención IIBB",
+  ganancias: "Retención Ganancias",
+  percepcion: "Percepción",
+  iva: "Retención IVA",
+  suss: "Retención SUSS",
+  otra: "Otra",
+};
+
+export const ND_REASONS = ["cheque_rechazado", "diferencia_cambio", "gastos_administrativos", "otros"] as const;
+export type NdReason = (typeof ND_REASONS)[number];
+export const ND_REASON_LABEL: Record<NdReason, string> = {
+  cheque_rechazado: "Cheque rechazado",
+  diferencia_cambio: "Diferencia de cambio",
+  gastos_administrativos: "Gastos administrativos",
+  otros: "Otros",
 };
 
 export interface PaymentItemInput {
   method: PaymentMethod;
   amount: number;
   reference?: string | null;
+  /** Observación (required for canje: what is delivered). */
+  notes?: string | null;
+  withholdingType?: WithholdingType | null;
+  withholdingNumber?: string | null;
+  swapId?: string | null;
+  bankAccountId?: string | null;
   chequeId?: string | null;
-  cheque?: { bank: string; number: string; drawerName?: string | null; drawerTaxId?: string | null; paymentDate: string } | null;
+  cheque?: { bank: string; number: string; drawerName?: string | null; drawerTaxId?: string | null; paymentDate?: string | null; electronic?: boolean } | null;
 }
 
 export interface PaymentInput {
@@ -353,8 +426,20 @@ export function buildPaymentRpc(org: OrgInfo, party: PartyInfo, p: PaymentInput,
       currency: inForeign ? currency : null,
       fx_rate: inForeign ? p.fxRate : null,
       amount_currency: inForeign ? i.amount : null,
+      notes: i.notes ?? null,
+      withholding_type: i.method === "retencion" ? (i.withholdingType ?? null) : null,
+      withholding_number: i.method === "retencion" ? (i.withholdingNumber ?? null) : null,
+      swap_id: i.swapId ?? null,
+      bank_account_id: i.bankAccountId ?? null,
       cheque: i.cheque
-        ? { bank: i.cheque.bank, number: i.cheque.number, drawer_name: i.cheque.drawerName ?? null, drawer_tax_id: i.cheque.drawerTaxId ?? null, payment_date: i.cheque.paymentDate }
+        ? {
+            bank: i.cheque.bank,
+            number: i.cheque.number,
+            drawer_name: i.cheque.drawerName ?? null,
+            drawer_tax_id: i.cheque.drawerTaxId ?? null,
+            payment_date: i.cheque.paymentDate || null,
+            electronic: i.cheque.electronic ?? false,
+          }
         : undefined,
     })),
     p_applications: applications,

@@ -30,7 +30,8 @@ beforeAll(async () => {
   await db.exec(`create role anon; create role authenticated; create role service_role;
     create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid $$;
-    grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
+    create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true),''),'{}')::jsonb $$;
+    grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated; grant execute on function auth.jwt() to authenticated;
     create schema storage; create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create table storage.objects(id uuid default gen_random_uuid(), bucket_id text, name text);
     create function storage.foldername(name text) returns text[] language sql as $$ select string_to_array(name,'/') $$;`);
@@ -281,5 +282,69 @@ describe("flujo comercial completo", () => {
     expect((await q(`select count(*)::int n from documents`))[0].n).toBe(0);
     await expect(q(`insert into parties(org_id,kind,name) values ($1,'customer','X')`, [org])).rejects.toThrow(/row-level security/);
     await db.exec(`reset role; update organizations set plan_id = 'pro' where id = '${org}'; set role authenticated;`);
+  });
+});
+
+describe("mejoras de la junta", () => {
+  const GUEST = "22222222-2222-2222-2222-222222222222";
+  const asGuest = async () =>
+    db.exec(`reset role; set request.jwt.claim.sub = '${GUEST}'; set request.jwt.claims = '{"email":"Cliente@Example.com"}'; set role authenticated;`);
+  const asOwner = async () => db.exec(`reset role; set request.jwt.claim.sub = '${USER}'; set request.jwt.claims = '{}'; set role authenticated;`);
+
+  it("medios unificados, tipo de pago, lote y motivo de ND quedan guardados", async () => {
+    const fx = await rpc(buildDocumentRpc(ORG(), { id: customer, tax_condition: "RI" }, {
+      type: "factura_venta", issueDate: "2026-12-03", currency: "ARS", fxRate: 1, ledger: "gestion",
+      paymentMethod: "cheque_30", paymentTerms: "50% contado, 50% cheque a 30 días",
+      lines: [{ description: "Glifosato", quantity: 2, unitPrice: 1000, vatRate: 0, lotNumber: "L-778", lotExpiry: "2027-06-30" }],
+    }));
+    expect((await q(`select payment_method, payment_terms from documents where id = $1`, [fx]))[0]).toMatchObject({ payment_method: "cheque_30" });
+    expect((await q(`select lot_number, lot_expiry::text from document_lines where document_id = $1`, [fx]))[0]).toMatchObject({ lot_number: "L-778", lot_expiry: "2027-06-30" });
+    const nd = await rpc(buildDocumentRpc(ORG(), { id: customer, tax_condition: "RI" }, {
+      type: "nota_debito_venta", issueDate: "2026-12-03", currency: "ARS", fxRate: 1, ledger: "gestion", sourceDocumentId: fx,
+      ndReason: "otros", ndReasonDetail: "Flete", lines: [{ description: "Flete", quantity: 1, unitPrice: 100, vatRate: 0 }],
+    }));
+    expect((await q(`select nd_reason, nd_reason_detail from documents where id = $1`, [nd]))[0]).toMatchObject({ nd_reason: "otros", nd_reason_detail: "Flete" });
+    const rc = await rpc(buildPaymentRpc(ORG(), { id: customer, tax_condition: "RI" }, {
+      type: "recibo", issueDate: "2026-12-03", fxRate: 1, ledger: "gestion",
+      items: [
+        { method: "canje", amount: 500, notes: "10 t soja" },
+        { method: "cheque_60", amount: 1000, cheque: { bank: "Nación", number: "C60", paymentDate: "" } },
+        { method: "retencion", amount: 100, withholdingType: "iibb", withholdingNumber: "R-1" },
+      ],
+      applications: [],
+    }, []));
+    const items = await q<{ method: string; notes: string | null; withholding_type: string | null }>(`select method, notes, withholding_type from payment_items where document_id = $1 order by method`, [rc]);
+    expect(items.map((i) => i.method)).toEqual(["canje", "cheque_60", "retencion"]);
+    expect((await q(`select payment_date::text from cheques where number = 'C60'`))[0].payment_date).toBe("2027-02-01");
+    await expect(q(`insert into documents(org_id, party_id, type, nd_reason) values ($1,$2,'nota_debito_venta','x')`, [org, customer])).rejects.toThrow();
+  });
+
+  it("invitado: solo lectura de Gestión de su cliente, forzado por RLS", async () => {
+    await db.exec(`reset role; insert into auth.users values ('${GUEST}'); set role authenticated;`);
+    await q(`insert into party_guests(org_id, party_id, email) values ($1, $2, 'cliente@example.com')`, [org, customer]);
+    await asGuest();
+    expect((await q(`select count(*)::int n from parties`))[0].n).toBe(1);
+    const docs = await q<{ ledger: string; party_id: string }>(`select ledger, party_id from documents`);
+    expect(docs.length).toBeGreaterThan(0);
+    expect(docs.every((d) => d.ledger === "gestion" && d.party_id === customer)).toBe(true);
+    const summary = await q<{ ledger: string }>(`select * from guest_party_summary($1)`, [customer]);
+    expect(summary.map((s) => s.ledger).sort()).toEqual(["blanco", "gestion"]);
+    expect((await q(`select count(*)::int n from guest_party_summary($1)`, [supplier]))[0].n).toBe(0);
+    expect((await q(`select count(*)::int n from movement_events`))[0].n).toBeGreaterThan(0);
+    await expect(q(`insert into parties(org_id,kind,name) values ($1,'customer','X')`, [org])).rejects.toThrow(/row-level security/);
+    const [doc] = await q<{ id: string }>(`select id from documents limit 1`);
+    await expect(q(`select guest_update_document_notes($1, 'hola')`, [doc.id])).rejects.toThrow(/GUEST/);
+    expect((await q(`select claim_guest_invitations() n`))[0].n).toBe(1);
+    await asOwner();
+    await q(`update party_guests set can_edit = true where party_id = $1`, [customer]);
+    await asGuest();
+    await q(`select guest_update_document_notes($1, 'Revisado por el cliente')`, [doc.id]);
+    await asOwner();
+    expect((await q(`select notes from documents where id = $1`, [doc.id]))[0].notes).toBe("Revisado por el cliente");
+    expect((await q(`select count(*)::int n from movement_events where kind = 'note_updated'`))[0].n).toBe(1);
+    await q(`update party_guests set revoked_at = now() where party_id = $1`, [customer]);
+    await asGuest();
+    expect((await q(`select count(*)::int n from documents`))[0].n).toBe(0);
+    await asOwner();
   });
 });
