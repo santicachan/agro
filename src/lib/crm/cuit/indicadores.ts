@@ -1,11 +1,13 @@
 /**
- * Indicadores.ar — fallback when INDICADORES_API_KEY is set.
+ * Indicadores.ar — PRIMARY source when INDICADORES_API_KEY is set (1 credit per ficha;
+ * errors and 404 are free; the same query repeated within 5 minutes is not charged).
  * GET https://indicadores.ar/v1/empresa?cuit=...
  * Auth: header api-key (or Authorization: Bearer). Documented at https://indicadores.ar/api-empresas/docs
  *
  * A person's CUIT is answered with the persona ficha (ficha: "persona").
  * Fields: razón social / nombre, forma legal, jurisdicción (provincia), ciudad (localidad), actividad.
  */
+import type { TaxCondition } from "@/lib/crm/documents";
 import type { CuitLookupResult, CuitPerson, CuitProvider } from "./types";
 import { asRecord, fetchJson } from "./http";
 import { emptyPerson, inferLegalForm, inferTaxCondition, pickString } from "./map";
@@ -66,21 +68,47 @@ export function mapIndicadores(cuit: string, data: Record<string, unknown>): Cui
     pickString(data, ["ciudad", "localidad"]) ??
     pickString(fiscal, ["ciudad", "localidad"]) ??
     pickString(domicilio, ["localidad", "ciudad"]);
+  // Persona ficha (real response, Dec 2026): fiscal.domicilio is ONE string
+  // "CALLE 123 Piso:4, LOCALIDAD, PROVINCIA" and fiscal.actividad is a string.
+  const fiscalDomStr = typeof fiscal.domicilio === "string" ? fiscal.domicilio.trim() : null;
+  if (fiscalDomStr) {
+    const parts = fiscalDomStr.split(",").map((x) => x.trim()).filter(Boolean);
+    if (parts.length >= 3) {
+      person.province = person.province ?? parts[parts.length - 1];
+      person.city = person.city ?? parts[parts.length - 2];
+    }
+  }
   const fiscalAddress = typeof data.domicilio_fiscal === "string" ? data.domicilio_fiscal.trim() : null;
   const legalAddress = typeof data.domicilio_legal === "string" ? data.domicilio_legal.trim() : null;
   person.address =
     pickString(domicilio, ["direccion", "domicilio", "calle"]) ??
     (fiscalAddress || null) ??
-    (legalAddress || null);
+    (legalAddress || null) ??
+    (fiscalDomStr ? fiscalDomStr.split(",").map((x) => x.trim()).filter(Boolean).slice(0, -2).join(", ") || fiscalDomStr : null);
   person.activity =
     pickString(actividad, ["nombre", "descripcion", "actividad"]) ??
     pickString(data, ["actividad_nombre"]) ??
     pickString(fiscal, ["actividad"]);
-  person.taxCondition = inferTaxCondition({ ...data, ...fiscal }, []);
+  person.taxCondition = conditionFromIndicadores(fiscal) ?? inferTaxCondition({ ...data, ...fiscal }, []);
   const contacto = asRecord(data.contacto);
   if (contacto) {
     person.adminEmail = pickString(contacto, ["email"]);
     person.adminPhone = pickString(contacto, ["telefono"]);
   }
   return person;
+}
+
+/**
+ * fiscal.condicion (persona): responsable_inscripto | monotributo | autonomo …
+ * fiscal.iva (ARCA code): AC responsable inscripto, EX exento, NI/NA/XN/AN no inscripto.
+ */
+function conditionFromIndicadores(fiscal: Record<string, unknown>): TaxCondition | null {
+  const cond = typeof fiscal.condicion === "string" ? fiscal.condicion.toLowerCase() : "";
+  if (cond.includes("monotribut")) return "MONO";
+  if (cond.includes("responsable_inscripto") || cond.includes("responsable inscripto")) return "RI";
+  const iva = typeof fiscal.iva === "string" ? fiscal.iva.trim().toUpperCase() : "";
+  if (iva === "AC") return "RI";
+  if (iva === "EX" || iva === "XN") return "EX";
+  if (typeof fiscal.monotributo_categoria === "string" && fiscal.monotributo_categoria.trim()) return "MONO";
+  return null;
 }

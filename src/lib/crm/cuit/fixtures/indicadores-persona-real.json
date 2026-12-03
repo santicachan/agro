@@ -1,0 +1,26 @@
+{
+  "ficha": "persona",
+  "ficha_nota": "El CUIT es de una persona, así que la respuesta es su ficha de persona.",
+  "persona_id": 1,
+  "cuit": "20123456786",
+  "alcance": "registro",
+  "alcance_nota": null,
+  "nombre_completo": "Juan Perez",
+  "funcionario_publico": false,
+  "fiscal": {
+    "condicion": "responsable_inscripto",
+    "monotributo_categoria": null,
+    "monotributo_actividad": null,
+    "iva": "AC",
+    "ganancias": "AC",
+    "actividad": "VENTA AL POR MAYOR DE ABONOS, FERTILIZANTES Y PLAGUICIDAS",
+    "estado": "activa",
+    "domicilio": "CALLE FALSA 123 Piso:4 Dpto:6, ROSARIO NORTE, SANTA FE",
+    "empleador": true,
+    "padron_al": "2026-11-14"
+  },
+  "empresas": [],
+  "empresas_total": 0,
+  "deudas_bcra": null,
+  "cheques_rechazados": null
+}

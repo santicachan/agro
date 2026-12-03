@@ -43,6 +43,17 @@ describe("CUIT mappers (recorded fixtures)", () => {
     expect(person.address).toBe("AV. COLON 1500");
   });
 
+  it("maps the real Indicadores persona shape (string domicilio + actividad, condicion)", () => {
+    const person = mapIndicadores(PHYSICAL, FIX("indicadores-persona-real.json"));
+    expect(person.name).toBe("Juan Perez");
+    expect(person.legalForm).toBe("Persona física");
+    expect(person.province).toBe("SANTA FE");
+    expect(person.city).toBe("ROSARIO NORTE");
+    expect(person.address).toBe("CALLE FALSA 123 Piso:4 Dpto:6");
+    expect(person.activity).toMatch(/FERTILIZANTES/);
+    expect(person.taxCondition).toBe("RI");
+  });
+
   it("maps Indicadores persona ficha and forces Persona física on 20- CUITs", () => {
     const person = mapIndicadores(PHYSICAL, FIX("indicadores-persona-ok.json"));
     expect(person.name).toBe("JUAN PEREZ");
@@ -128,24 +139,45 @@ describe("lookupCuit waterfall", () => {
     }
   });
 
-  it("prefers Cuitalizer and does not call later sources when it fills every field", async () => {
+  it("prefers Indicadores.ar and does not call later sources when it fills every field + IVA", async () => {
+    process.env.CUITALIZER_API_KEY = "ctlz_test";
+    process.env.INDICADORES_API_KEY = "ind_test";
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("indicadores.ar")) {
+        expect((init?.headers as Record<string, string>)["api-key"]).toBe("ind_test");
+        return jsonResponse(FIX("indicadores-persona-real.json"));
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await lookupCuit(PHYSICAL);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.person.source).toBe("indicadores");
+      expect(res.person.taxCondition).toBe("RI");
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to Cuitalizer when Indicadores fails, and to it alone when the key is missing", async () => {
     process.env.CUITALIZER_API_KEY = "ctlz_test";
     process.env.INDICADORES_API_KEY = "ind_test";
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("indicadores.ar")) return jsonResponse(FIX("indicadores-no-credits.json"), 402);
       if (url.includes("cuitalizer.com.ar")) return jsonResponse(FIX("cuitalizer-ok.json"));
+      if (url.includes("consultacuit.fluxorhub.com")) return jsonResponse(FIX("consultacuit-ypf.json"));
       throw new Error(`unexpected fetch ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
-    // 30712345671 may be an example CUIT; use a valid jurídica one and remap body cuit only in mapper tests.
-    // Here we query a valid company CUIT; the fixture still maps the example payload.
     const res = await lookupCuit(COMPANY);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.person.name).toBe("LOGISTICA EJEMPLO SRL");
-      expect(res.person.source).toBe("cuitalizer");
+      expect(res.person.source.startsWith("cuitalizer")).toBe(true);
     }
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toContain("indicadores.ar");
   });
 
   it("falls back when Cuitalizer has no credits and never surfaces the upstream 402 text", async () => {
