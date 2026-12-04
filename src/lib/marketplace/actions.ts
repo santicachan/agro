@@ -8,7 +8,7 @@ import { requireOrg, getUser } from "@/lib/auth";
 import { friendlyDbError } from "@/lib/billing/plans";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import { LISTINGS_BUCKET } from "@/lib/supabase/env";
-import { requiresVerification, slugify } from "./categories";
+import { isLandCategory, requiresVerification, slugify } from "./categories";
 
 export interface FormState {
   error?: string;
@@ -70,6 +70,7 @@ const listingSchema = z.object({
   year: z.union([z.coerce.number().int().min(1950).max(2100), z.literal("")]).optional(),
   province: z.string().trim().max(60).optional(),
   city: z.string().trim().max(60).optional(),
+  hectares: z.union([z.coerce.number().positive(), z.literal("")]).optional(),
 });
 
 const MAX_IMAGES = 6;
@@ -80,6 +81,11 @@ export async function createListing(_: FormState, formData: FormData): Promise<F
   const parsed = listingSchema.safeParse(Object.fromEntries([...formData.entries()].filter(([k]) => k !== "images")));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const d = parsed.data;
+
+  if (isLandCategory(d.category_slug)) {
+    if (!d.city || !d.province) return { error: "Para campos y estancias indicá localidad y provincia." };
+    if (d.hectares === undefined || d.hectares === "") return { error: "Indicá las hectáreas del campo o la estancia." };
+  }
 
   if (requiresVerification(d.category_slug)) {
     const { data: v } = await supabase.from("seller_verifications").select("status").eq("org_id", org.id).maybeSingle();
@@ -113,6 +119,7 @@ export async function createListing(_: FormState, formData: FormData): Promise<F
     year: d.year === "" ? null : d.year,
     province: d.province || null,
     city: d.city || null,
+    hectares: d.hectares === "" || d.hectares == null ? null : d.hectares,
     region: org.region,
     images,
   });

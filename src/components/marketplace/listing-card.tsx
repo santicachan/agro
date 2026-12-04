@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ShieldCheck, Star, Tractor } from "lucide-react";
 import { Badge } from "@/components/ui/misc";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatNumber } from "@/lib/format";
+import { isLandCategory } from "@/lib/marketplace/categories";
 import { imageUrl, isFeatured, isVerified, type Listing } from "@/lib/marketplace/queries";
 import { cn } from "@/lib/utils";
 
@@ -29,13 +30,16 @@ export function ListingCard({ listing }: { listing: Listing }) {
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3">
         <p className="line-clamp-2 font-semibold">{listing.title}</p>
+        {listing.hectares != null ? (
+          <p className="text-sm text-muted-foreground">{formatNumber(Number(listing.hectares), 2)} ha</p>
+        ) : null}
         <p className="text-lg font-bold tabular">
           {listing.price != null ? formatMoney(Number(listing.price), listing.currency, "es-AR", 0) : "Consultar"}
-          {listing.unit ? <span className="text-sm font-normal text-muted-foreground"> /{listing.unit}</span> : null}
+          {listing.unit && !isLandCategory(listing.category_slug) ? <span className="text-sm font-normal text-muted-foreground"> /{listing.unit}</span> : null}
         </p>
         <p className="mt-auto flex items-center gap-1 text-xs text-muted-foreground">
           {isVerified(listing) ? <ShieldCheck className="size-4 text-success" aria-label="Vendedor verificado" /> : null}
-          {[listing.city, listing.province].filter(Boolean).join(", ")}
+          {[listing.city, listing.province].filter(Boolean).join(", ") || (isLandCategory(listing.category_slug) ? "Ubicación a consultar" : "")}
         </p>
       </div>
     </Link>

@@ -4,27 +4,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { ListingCard } from "@/components/marketplace/listing-card";
-import { CATEGORIES } from "@/lib/marketplace/categories";
+import { MarketplaceCategoryNav } from "@/components/marketplace/category-nav";
+import { rootCategories } from "@/lib/marketplace/categories";
 import { searchListings } from "@/lib/marketplace/queries";
 import { buildMetadata } from "@/lib/seo";
 
 export const revalidate = 300;
 
 export const metadata = buildMetadata({
-  title: "Marketplace agro: agroquímicos, insumos y maquinaria",
-  description: "Comprá y vendé agroquímicos, semillas, fertilizantes, tractores, cosechadoras y sembradoras. Vendedores verificados.",
+  title: "Marketplace agro: insumos, maquinaria, campos y estancias",
+  description: "Comprá y vendé agroquímicos, semillas, fertilizantes, tractores, campos y estancias. Vendedores verificados.",
   path: "/marketplace",
-  keywords: ["venta de agroquímicos", "maquinaria agrícola usada", "tractores usados", "comprar fertilizantes"],
+  keywords: ["venta de agroquímicos", "maquinaria agrícola usada", "campos a la venta", "estancias a la venta", "tractores usados"],
 });
 
 export default async function MarketplacePage() {
   const listings = await searchListings({ limit: 24 });
-  const roots = CATEGORIES.filter((c) => !c.parent);
+  const roots = rootCategories();
   return (
     <>
       <PageHeader
         title="Marketplace"
-        description="Agroquímicos, insumos y maquinaria. Contacto directo con el vendedor."
+        description="Agroquímicos, insumos, maquinaria, servicios, campos y estancias a la venta. Contacto directo con el vendedor."
         actions={
           <Button asChild size="lg">
             <Link href="/app/publicaciones/nueva">
@@ -39,7 +40,8 @@ export default async function MarketplacePage() {
           <Search />
         </Button>
       </form>
-      <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <MarketplaceCategoryNav />
+      <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {roots.map((c) => (
           <Link key={c.slug} href={`/marketplace/${c.slug}`} className="rounded-xl border bg-card p-4 font-semibold hover:border-primary">
             {c.name}

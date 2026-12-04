@@ -6,10 +6,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/form";
 import { Alert, Badge } from "@/components/ui/misc";
 import { InquiryForm } from "@/components/marketplace/inquiry-form";
-import { getCategory } from "@/lib/marketplace/categories";
+import { getCategory, isLandCategory } from "@/lib/marketplace/categories";
 import { getListing, imageUrl, isFeatured, isVerified } from "@/lib/marketplace/queries";
 import { placeOrder } from "@/lib/marketplace/actions";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatNumber } from "@/lib/format";
 import { absoluteUrl } from "@/lib/site";
 import { breadcrumbLd, buildMetadata, jsonLd } from "@/lib/seo";
 
@@ -26,12 +26,14 @@ export default async function ListingPage({ params, searchParams }: { params: Pr
   const l = await getListing(slug);
   if (!l) notFound();
   const cat = getCategory(l.category_slug);
+  const land = isLandCategory(l.category_slug);
   const specs = [
-    ["Marca", l.brand],
-    ["Modelo", l.model],
-    ["Año", l.year],
-    ["Estado", l.condition],
     ["Ubicación", [l.city, l.province].filter(Boolean).join(", ")],
+    ["Hectáreas", l.hectares != null ? `${formatNumber(Number(l.hectares), 2)} ha` : ""],
+    ["Marca", land ? "" : l.brand],
+    ["Modelo", land ? "" : l.model],
+    ["Año", land ? "" : l.year],
+    ["Estado", land ? "" : l.condition],
   ].filter(([, v]) => v);
 
   return (
@@ -113,7 +115,7 @@ export default async function ListingPage({ params, searchParams }: { params: Pr
               {l.unit ? <p className="text-sm text-muted-foreground">por {l.unit}</p> : null}
               <p className="text-sm text-muted-foreground">Vende: {l.organizations?.name}</p>
             </CardHeader>
-            {l.price != null ? (
+            {!land && l.price != null ? (
               <CardContent>
                 {sp.pedido ? <Alert className="mb-3">Pedido registrado. El vendedor se va a comunicar para coordinar pago y entrega.</Alert> : null}
                 {sp.error ? <Alert tone="error" className="mb-3">{sp.error}</Alert> : null}
@@ -128,7 +130,8 @@ export default async function ListingPage({ params, searchParams }: { params: Pr
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Consultar</CardTitle>
+              <CardTitle>Contacto</CardTitle>
+              <p className="text-sm text-muted-foreground">Escribile al vendedor. Te responde en forma directa.</p>
             </CardHeader>
             <CardContent>
               <InquiryForm listingId={l.id} />

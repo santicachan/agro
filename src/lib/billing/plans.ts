@@ -95,3 +95,55 @@ export function commission(amount: number, planId: string): { pct: number; amoun
   const pct = getPlan(planId).commissionPct;
   return { pct, amount: Math.round(amount * pct) / 100 };
 }
+
+
+/**
+ * Public pricing (text only, USD/month). Not the DB/enforcement plans above.
+ * Payments are not connected: CTAs go to signup or WhatsApp.
+ * Marketplace price confirmed by Santiago (04/12): USD 20/mes.
+ */
+export const MARKETPLACE_PLAN_USD_MONTH = 20;
+
+/** Third CRM account (reconciles Blanco and Gestión). Confirmed name: Marmolada. */
+export const RECONCILED_ACCOUNT_LABEL = "Marmolada";
+
+export interface MarketingPlan {
+  id: "freemium" | "marketplace" | "crm";
+  name: string;
+  priceUsdMonth: number;
+  highlight?: boolean;
+  features: string[];
+}
+
+export const MARKETING_PLANS: MarketingPlan[] = [
+  {
+    id: "freemium",
+    name: "Freemium",
+    priceUsdMonth: 0,
+    features: [
+      "Precios de granos en tiempo real",
+      "Todas las calculadoras, gratis",
+      "Recorrer el marketplace y consultar publicaciones",
+    ],
+  },
+  {
+    id: "marketplace",
+    name: "Marketplace",
+    priceUsdMonth: MARKETPLACE_PLAN_USD_MONTH,
+    features: [
+      "Todo lo de Freemium",
+      "Publicar en todas las categorías del marketplace: agroquímicos, insumos, maquinaria, servicios, campos y estancias",
+    ],
+  },
+  {
+    id: "crm",
+    name: "CRM",
+    priceUsdMonth: 150,
+    highlight: true,
+    features: [
+      "Todo lo del plan Marketplace",
+      "CRM único con cuenta en blanco, cuenta de gestión y Marmolada",
+      "Invitá a tus clientes al portal para ver los movimientos de las facturas de gestión y la conciliación de sus cuentas",
+    ],
+  },
+];

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(site.url),
   title: { default: `${site.name} — ${site.tagline}`, template: `%s | ${site.name}` },
   description:
-    "Precios de granos hoy (Rosario, Chicago, Brasil), calculadoras agro gratuitas, gestión comercial y facturación para el campo, y marketplace de insumos y maquinaria.",
+    "Precios de granos hoy (Rosario, Chicago, Brasil), calculadoras agro gratuitas, gestión comercial y facturación para el campo, y marketplace de insumos, maquinaria, campos y estancias.",
   applicationName: site.name,
   openGraph: { siteName: site.name, locale: site.locale, type: "website" },
   robots: { index: true, follow: true },

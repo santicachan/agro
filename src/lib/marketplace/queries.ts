@@ -19,6 +19,7 @@ export interface Listing {
   year: number | null;
   province: string | null;
   city: string | null;
+  hectares: number | null;
   images: string[];
   status: string;
   featured_until: string | null;

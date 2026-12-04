@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { ListingCard } from "@/components/marketplace/listing-card";
+import { MarketplaceCategoryNav } from "@/components/marketplace/category-nav";
 import { CATEGORIES, childrenOf, getCategory } from "@/lib/marketplace/categories";
 import { searchListings } from "@/lib/marketplace/queries";
 import { buildMetadata, breadcrumbLd, jsonLd } from "@/lib/seo";
@@ -35,6 +36,7 @@ export default async function CategoryPage({ params }: { params: Promise<{ categ
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd(breadcrumbLd(crumbs))} />
       <PageHeader title={`${cat.name} en venta`} description={cat.description} />
+      <MarketplaceCategoryNav current={parent?.slug ?? cat.slug} />
       {subs.length ? (
         <nav className="mb-6 flex gap-2 overflow-x-auto pb-1" aria-label="Subcategorías">
           {(parent ? [parent, ...subs] : [cat, ...subs]).map((s) => (

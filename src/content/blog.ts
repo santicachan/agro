@@ -124,7 +124,7 @@ export const POSTS: Post[] = [
       { h2: "Qué es exactamente el precio de pizarra" },
       { p: "Es un precio en pesos por tonelada para mercadería disponible (entrega inmediata), pago contado y puesta sobre camión en la zona de Rosario. La Cámara lo calcula a partir de los negocios efectivamente realizados en el recinto ese día." },
       { h2: "Por qué a veces aparece “S/C” y un precio estimado (E)" },
-      { p: "Cuando no hubo operaciones suficientes para fijar un precio, la pizarra muestra S/C (sin cotización) y la Cámara publica un precio estimado. En CAMPAGROX lo marcamos con la etiqueta “Estimado” para que no lo confundas con un precio operado." },
+      { p: "Cuando no hubo operaciones suficientes para fijar un precio, la pizarra muestra S/C (sin cotización) y la Cámara publica un precio estimado. En la app lo marcamos con la etiqueta “Estimado” para que no lo confundas con un precio operado." },
       { h2: "Cómo pasarlo a dólares y a quintales" },
       { ul: ["En dólares: se divide por el dólar divisa comprador del Banco Nación al cierre, que la Bolsa informa al pie de la pizarra.", "En quintales: un quintal son 100 kg, así que el precio por quintal es el precio por tonelada dividido 10.", "Para comparar con Chicago: 1 bushel de soja pesa 27,216 kg, o sea 36,74 bushels por tonelada."] },
       { cta: { href: "/precios/soja", label: "Ver el precio de la soja hoy" } },

@@ -9,6 +9,7 @@ import { FxStrip, SourceErrors } from "@/components/prices/fx-strip";
 import { PriceFreshness } from "@/components/prices/price-freshness";
 import { getPriceBoard, quotesForCrop } from "@/lib/prices";
 import { buildMetadata, breadcrumbLd, faqLd, jsonLd } from "@/lib/seo";
+import { site } from "@/lib/site";
 import { formatNumber } from "@/lib/format";
 import { CROPS, convertPrice, isCrop, type Crop } from "@/lib/units";
 import { BASE_MOISTURE } from "@/lib/calculators/formulas";
@@ -112,7 +113,7 @@ export default async function CropPricePage({ params }: { params: Promise<{ crop
           <Card>
             <CardHeader>
               <CardTitle>Evolución — USD/t</CardTitle>
-              <CardDescription>{board.history[`cme:${crop}`] ? "Futuros CBOT 1ª posición" : "Historial guardado por CAMPAGROX"}</CardDescription>
+              <CardDescription>{board.history[`cme:${crop}`] ? "Futuros CBOT 1ª posición" : `Historial guardado por ${site.name}`}</CardDescription>
             </CardHeader>
             <CardContent>
               <PriceChart data={history} label={name} />

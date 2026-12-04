@@ -26,5 +26,7 @@ insert into public.listing_categories (slug, name, parent_slug, sort) values
   ('maquinarias-cosechadoras', 'Cosechadoras', 'maquinarias', 2),
   ('maquinarias-sembradoras', 'Sembradoras', 'maquinarias', 3),
   ('maquinarias-pulverizadoras', 'Pulverizadoras', 'maquinarias', 4),
-  ('servicios', 'Servicios', null, 4)
+  ('servicios', 'Servicios', null, 4),
+  ('campos', 'Campos a la venta', null, 5),
+  ('estancias', 'Estancias a la venta', null, 6)
 on conflict (slug) do nothing;

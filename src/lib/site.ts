@@ -3,8 +3,14 @@
  * same codebase) and override these values through environment variables, which
  * keeps public pages fully static/ISR for SEO.
  */
+/** Visible product name (titles, text logo, metadata). Pending Santiago confirmation of "Calculagrox". */
+export const BRAND_NAME = "Calculagrox";
+
+/** WhatsApp for sales / plan CTAs. No payment gateway is wired to these buttons. */
+export const salesWhatsapp = process.env.NEXT_PUBLIC_SALES_WHATSAPP ?? "5493412816910";
+
 export const site = {
-  name: process.env.NEXT_PUBLIC_BRAND_NAME ?? "CAMPAGROX",
+  name: process.env.NEXT_PUBLIC_BRAND_NAME ?? BRAND_NAME,
   tagline: process.env.NEXT_PUBLIC_BRAND_TAGLINE ?? "Todo tu negocio del agro en un solo lugar",
   url: (
     process.env.NEXT_PUBLIC_SITE_URL ??
