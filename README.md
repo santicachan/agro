@@ -1,6 +1,6 @@
 # Calculagrox
 
-> Todo tu negocio del agro en un solo lugar. El nombre visible de la app es Calculagrox (a confirmar). El repo, el proyecto de Vercel y el dominio `campagrox.vercel.app` (y el schema `agrojc`) conservan el nombre técnico anterior.
+> Todo tu negocio del agro en un solo lugar. El nombre visible y el dominio canónico son Calculagrox (`https://calculagrox.vercel.app`). El repo GitHub, el proyecto de Vercel (`campagrox`) y el schema de Postgres `agrojc` conservan el nombre técnico anterior; `campagrox.vercel.app` y `agrojc.vercel.app` redirigen 308 al dominio nuevo.
 
 Plataforma agro todo-en-uno: **precios de granos en tiempo real**, **calculadoras agronómicas**, **gestión comercial / facturación** (CRM-ERP liviano estilo Finnegans, con cuentas corrientes Blanco / Gestión / Marmolada, en pesos y dólares) y **marketplace** de agroquímicos, insumos, maquinaria, campos y estancias. Pensada mobile-first para gente del campo y preparada para escalar de Argentina a Brasil y el resto de LatAm.
 
@@ -112,7 +112,7 @@ Variables: `OCR_PROVIDER=google_document_ai` o `google_vision`, `GOOGLE_CLOUD_PR
 - **Libro IVA Digital ARCA** (RG 4597): TXT de comprobantes y alícuotas de ventas y compras en `/app/libros` (ver aproximaciones en la página).
 - **Portal de invitados** (`/portal`): el admin invita por email desde la ficha del cliente/proveedor. El invitado ve solo la Gestión y la Marmolada de esa parte (con fecha y hora de carga) y, si el admin lo habilita, puede editar observaciones. RLS: `party_guests`, `is_party_guest()`.
   - Aviso por email de cada movimiento Gestión con `RESEND_API_KEY` + `NOTIFY_FROM_EMAIL` (dominio verificado en Resend). Sin proveedor, la app genera un link de ingreso para compartir por WhatsApp y registra `no_provider` en `guest_notifications`.
-  - En Supabase Auth → URL Configuration agregá `https://campagrox.vercel.app/**` a Redirect URLs.
+  - En Supabase Auth → URL Configuration (Authentication → URL Configuration): Site URL `https://calculagrox.vercel.app`. En Redirect URLs agregá `https://calculagrox.vercel.app/**` y dejá también `https://campagrox.vercel.app/**` y `https://agrojc.vercel.app/**`.
 
 ### Numeración de comprobantes
 

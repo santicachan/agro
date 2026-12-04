@@ -11,19 +11,18 @@ const nextConfig: NextConfig = {
     // at ~4.5 MB, so keep the limit below that (see README: signed uploads TODO).
     serverActions: { bodySizeLimit: "4mb" },
   },
-  // The project moved from agrojc.vercel.app to campagrox.vercel.app: keep old links
-  // working (path and query preserved, so auth email links still land). /api stays
-  // reachable on both hosts (cron, webhooks).
+  // Canonical host is calculagrox.vercel.app. Old hosts 308 (path and query
+  // preserved) so auth email links and bookmarks still land. /api stays
+  // reachable on every host (cron, webhooks).
   async redirects() {
-    const target = process.env.CANONICAL_ORIGIN ?? "https://campagrox.vercel.app";
-    return [
-      {
-        source: "/:path((?!api/).*)",
-        has: [{ type: "host", value: "agrojc.vercel.app" }],
-        destination: `${target}/:path`,
-        permanent: false,
-      },
-    ];
+    const target = process.env.CANONICAL_ORIGIN ?? "https://calculagrox.vercel.app";
+    const legacyHosts = ["campagrox.vercel.app", "agrojc.vercel.app"];
+    return legacyHosts.map((host) => ({
+      source: "/:path((?!api/).*)",
+      has: [{ type: "host", value: host }],
+      destination: `${target}/:path`,
+      permanent: true,
+    }));
   },
   async headers() {
     return [

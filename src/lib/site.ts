@@ -3,7 +3,7 @@
  * same codebase) and override these values through environment variables, which
  * keeps public pages fully static/ISR for SEO.
  */
-/** Visible product name (titles, text logo, metadata). Pending Santiago confirmation of "Calculagrox". */
+/** Visible product name (titles, text logo, metadata). */
 export const BRAND_NAME = "Calculagrox";
 
 /** WhatsApp for sales / plan CTAs. No payment gateway is wired to these buttons. */
@@ -14,7 +14,11 @@ export const site = {
   tagline: process.env.NEXT_PUBLIC_BRAND_TAGLINE ?? "Todo tu negocio del agro en un solo lugar",
   url: (
     process.env.NEXT_PUBLIC_SITE_URL ??
-    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000")
+    (process.env.VERCEL_ENV === "production"
+      ? "https://calculagrox.vercel.app"
+      : process.env.VERCEL_PROJECT_PRODUCTION_URL
+        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+        : "http://localhost:3000")
   ).replace(/\/$/, ""),
   primaryColor: process.env.NEXT_PUBLIC_BRAND_COLOR ?? null,
   partnerSlug: process.env.NEXT_PUBLIC_PARTNER_SLUG ?? null,
