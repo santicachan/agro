@@ -10,7 +10,8 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { officialRate } from "@/lib/fx/official";
 import { runOcr, ocrConfig } from "./import/ocr/provider";
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MIME, DOCS_BUCKET, guessInvoiceFields, type InvoiceOcrGuess } from "./attachments";
-import { emailProviderConfigured, sendEmail } from "./notify";
+import { emailProviderConfigured, sendTemplate } from "./notify";
+import { guestInviteEmail } from "./email-templates";
 import { site } from "@/lib/site";
 
 export interface SimpleState {
@@ -137,13 +138,15 @@ export async function inviteGuest(_: SimpleState, formData: FormData): Promise<S
   const { link, error: linkError } = await guestSignInLink(email, partyId);
   revalidatePath(`/app/clientes/${partyId}`);
   if (!link) return { ok: true, message: `Invitación guardada, pero no se pudo generar el link de ingreso (${linkError}). El invitado puede entrar desde ${site.url}/portal con su email.` };
+  // The copyable link is always returned, whether or not the email went out.
   if (emailProviderConfigured()) {
-    const sent = await sendEmail(
-      email,
-      `${org.name} te invitó a ver tu cuenta`,
-      `<p>Hola,</p><p><strong>${org.name}</strong> te dio acceso a tu cuenta corriente (Gestión y Marmolada) de <strong>${party.name}</strong>.</p><p><a href="${link}">Entrar a mi cuenta</a></p><p>El link sirve una sola vez y vence en 1 hora. Después podés entrar desde ${site.url}/portal con tu email.</p>`,
-    );
-    if (sent.ok) return { ok: true, message: `Invitación enviada por mail a ${email}.`, link };
+    const sent = await sendTemplate(email, guestInviteEmail({ orgName: org.name, partyName: party.name, link }));
+    if (sent.ok) return { ok: true, message: `Invitación enviada por mail a ${email}. Igual podés copiar el link si preferís mandarlo por WhatsApp.`, link };
+    return {
+      ok: true,
+      message: "Invitación guardada, pero el mail no se pudo enviar. Copiá este link y mandáselo por WhatsApp (sirve una vez y vence en 1 hora).",
+      link,
+    };
   }
   return {
     ok: true,

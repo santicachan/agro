@@ -348,7 +348,7 @@ async function GuestsCard({ ctx, partyId }: { ctx: Awaited<ReturnType<typeof req
       </CardHeader>
       <CardContent className="space-y-4">
         {providerMissing ? (
-          <Alert tone="warning">Los avisos por mail no se están enviando: falta configurar el proveedor de email (RESEND_API_KEY y NOTIFY_FROM_EMAIL).</Alert>
+          <Alert tone="warning">Los avisos por mail no se están enviando: falta configurar el proveedor de email (RESEND_API_KEY).</Alert>
         ) : null}
         {active.length ? (
           <ul className="divide-y rounded-lg border">
