@@ -39,6 +39,18 @@ export async function PartyListPage({ kind, q }: { kind: Kind; q?: string }) {
             <Button asChild size="lg" variant="outline">
               <Link href="/app/cuentas">Cuentas corrientes</Link>
             </Button>
+            <Button asChild size="lg" variant="outline">
+              <a href={c.base + "/exportar"} download>
+                <FileDown /> Exportar
+              </a>
+            </Button>
+            {["owner", "admin", "member"].includes(ctx.role) ? (
+              <Button asChild size="lg" variant="outline">
+                <Link href={c.base + "/importar"}>
+                  <FileSpreadsheet /> Importar
+                </Link>
+              </Button>
+            ) : null}
             <Button asChild size="lg">
               <Link href={`${c.base}/nuevo`}>
                 <Plus /> Nuevo {c.singular}
