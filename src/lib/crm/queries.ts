@@ -57,11 +57,24 @@ export interface DocumentRow {
 export type Kind = "customer" | "supplier";
 export const kindFilter = (kind: Kind) => (kind === "customer" ? ["customer", "both"] : ["supplier", "both"]);
 
+/**
+ * Todos los clientes o proveedores de la organización activa (paginado de a 1000 para superar
+ * tanto el viejo tope de 200 como el máximo de 1000 filas por respuesta de PostgREST).
+ * La búsqueda se aplica en la base, así que busca sobre todas las filas.
+ */
 export async function listParties(ctx: OrgContext, kind: Kind, q?: string) {
-  let query = ctx.supabase.from("parties").select("*").eq("org_id", ctx.org.id).in("kind", kindFilter(kind)).order("name").limit(200);
-  if (q) query = query.or(`name.ilike.%${q.replace(/[%,()]/g, "")}%,tax_id.ilike.%${q.replace(/[%,()]/g, "")}%`);
-  const { data } = await query;
-  return (data ?? []) as PartyRow[];
+  const all: PartyRow[] = [];
+  const page = 1000;
+  const term = q?.replace(/[%,()]/g, "").trim();
+  for (let from = 0; ; from += page) {
+    let query = ctx.supabase.from("parties").select("*").eq("org_id", ctx.org.id).in("kind", kindFilter(kind)).order("name").order("id").range(from, from + page - 1);
+    if (term) query = query.or(`name.ilike.%${term}%,tax_id.ilike.%${term}%`);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    all.push(...((data ?? []) as PartyRow[]));
+    if (!data || data.length < page) break;
+  }
+  return all;
 }
 
 /** Balances by party in base currency (positive = they owe us), optionally for one ledger. */

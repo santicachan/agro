@@ -65,6 +65,12 @@ export async function PartyListPage({ kind, q }: { kind: Kind; q?: string }) {
           <Search />
         </Button>
       </form>
+      {parties.length > 0 ? (
+        <p className="mb-2 text-sm text-muted-foreground">
+          {parties.length} {parties.length === 1 ? c.singular : c.plural.toLowerCase()}
+          {q ? ` para “${q}”` : ""}
+        </p>
+      ) : null}
       {parties.length === 0 ? (
         <EmptyState
           title={q ? "Sin resultados" : `Todavía no cargaste ${c.plural.toLowerCase()}`}
