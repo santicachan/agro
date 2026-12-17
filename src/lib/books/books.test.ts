@@ -45,7 +45,7 @@ describe("exchange difference by rate", () => {
 });
 
 describe("payment payload", () => {
-  it("adds an applied ND per VAT rate so the invoice ends fully paid", () => {
+  it("adds an ND (neto + IVA 21 %) so the invoice ends fully paid", () => {
     const rpc = buildPaymentRpc(
       { id: "o", base_currency: "ARS", tax_condition: "RI" },
       { id: "p", tax_condition: "RI" },
@@ -55,7 +55,7 @@ describe("payment payload", () => {
     expect(rpc.p_applications).toEqual([{ invoice_document_id: "f1", amount: 1762.5, fx_rate: 1550 }]);
     const note = rpc.p_fx_notes[0] as { doc: { type: string; total: number; letter: string; concept: string }; lines: unknown[] };
     expect(note.doc).toMatchObject({ type: "nota_debito_venta", total: 88125, letter: "A", concept: "diferencia_cambio" });
-    expect(note.lines).toHaveLength(2);
+    expect(note.lines).toHaveLength(1);
     // Invoice in pesos at issue + ND = what the customer paid.
     expect(1762.5 * 1500 + note.doc.total).toBe(rpc.p_doc.total);
   });

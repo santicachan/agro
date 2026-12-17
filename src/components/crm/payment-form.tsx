@@ -8,8 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Alert, Badge } from "@/components/ui/misc";
 import { createPayment, getOfficialRate, type PaymentPayload } from "@/lib/crm/actions";
-import { fxSettlement } from "@/lib/crm/fx-settlement";
-import { DOC_TYPES, exchangeDifference, formatDocNumber, type DocType, type Letter } from "@/lib/crm/documents";
+import { FX_DIFF_ACCOUNT, FX_DIFF_VAT_DEFAULT, fxDifference, fxDifferenceNote, type FxDiffBreakdown } from "@/lib/crm/fx-settlement";
+import { DOC_TYPES, formatDocNumber, type DocType, type Letter } from "@/lib/crm/documents";
 import type { Ledger } from "@/lib/crm/ledger";
 import { CHEQUE_METHODS, PAYMENT_METHODS, PAYMENT_METHOD_LABEL, WITHHOLDING_LABEL, WITHHOLDING_TYPES, chequeDays, type WithholdingType } from "@/lib/crm/payloads";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
@@ -138,6 +138,13 @@ export function PaymentForm({
     return o ? { [o.id]: String(o.pending) } : {};
   });
   const [settle, setSettle] = useState<Record<string, boolean>>(() => (settleId ? { [settleId]: true } : {}));
+  const [fxVat, setFxVat] = useState(String(FX_DIFF_VAT_DEFAULT));
+  const fxVatRate = fxVat.trim() !== "" && Number(fxVat) >= 0 ? Number(fxVat) : FX_DIFF_VAT_DEFAULT;
+  const side: "venta" | "compra" = type === "recibo" ? "venta" : "compra";
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  /** Factura en pesos pactada a un TC, o factura en USD. */
+  const originOf = (o: OpenItem) => (o.currency === baseCurrency ? (o.usd_rate ?? 0) : o.currency === "USD" ? o.fx_rate : 0);
+  const usdPendingOf = (o: OpenItem) => Math.max(0, o.total / (o.usd_rate || 1) - (o.usd_paid ?? 0));
   const fx = Number(fxRate) || 1;
 
   // Official BCRA rate of the payment day (unless typed by hand).
@@ -162,24 +169,24 @@ export function PaymentForm({
     .map((o) => {
       const amount = Number(applied[o.id]) || 0;
       const foreign = o.currency !== baseCurrency;
+      const origin = originOf(o);
+      const isInvoiceDoc = ["factura_venta", "factura_compra", "nota_debito_venta", "nota_debito_compra"].includes(o.type);
+      let usdGross = 0;
+      let base: number;
       if (!foreign && settle[o.id] && o.usd_rate) {
-        const s = fxSettlement({
-          side: type === "recibo" ? "venta" : "compra",
-          totalArs: o.total,
-          pendingArs: o.pending,
-          invoiceRate: o.usd_rate,
-          usdPaid: o.usd_paid ?? 0,
-          paymentRate: fx,
-          vatBases: [{ rate: 0, base: o.total }],
-        });
-        return { o, amount, base: s?.arsToSettle ?? 0, diff: null, settlement: s };
+        usdGross = usdPendingOf(o);
+        base = r2(usdGross * fx);
+      } else {
+        base = amount * (foreign ? fx : 1);
+        if (!foreign && o.usd_rate) usdGross = fx > 0 ? Math.min(amount / fx, usdPendingOf(o)) : 0;
+        else if (foreign) usdGross = Math.min(amount, o.pending);
       }
-      const base = amount * (foreign ? fx : 1);
-      const diff =
-        foreign && o.type === "factura_venta"
-          ? exchangeDifference({ foreignTotal: o.total, foreignVat: o.vat ?? 0, invoiceFx: o.fx_rate, paymentFx: fx, appliedFraction: Math.min(1, amount / o.total) })
+      const fxb: FxDiffBreakdown | null =
+        origin > 0 && isInvoiceDoc && usdGross > 0
+          ? fxDifference({ side, originRate: origin, destRate: fx, usdGross, vatRate: fxVatRate })
           : null;
-      return { o, amount, base, diff, settlement: null };
+      const settlement = !foreign && settle[o.id] && o.usd_rate ? { arsToSettle: base } : null;
+      return { o, amount, base, fxb, note: fxDifferenceNote(side, fxb), settlement };
     });
   const appliedBase = appliedRows.reduce((s, r) => s + r.base, 0);
   const onAccount = Math.round((paidBase - appliedBase) * 100) / 100;
@@ -215,6 +222,7 @@ export function PaymentForm({
       applications: appliedRows
         .filter((r) => r.settlement || r.amount > 0)
         .map((r) => (r.settlement ? { invoiceId: r.o.id, amount: 0, settle: true } : { invoiceId: r.o.id, amount: r.amount })),
+      fxVatRate,
     };
     start(async () => {
       const res = await createPayment(payload);
@@ -251,6 +259,11 @@ export function PaymentForm({
           <Field label="Número" htmlFor="docNumber" hint="Numeración manual. Si lo dejás vacío, se asigna el siguiente.">
             <Input id="docNumber" type="number" inputMode="numeric" min={1} value={docNumber} onChange={(e) => setDocNumber(e.target.value)} />
           </Field>
+          {baseCurrency !== "USD" ? (
+            <Field label="IVA sobre diferencia de cambio (%)" htmlFor="fxVat" hint="Por defecto 21 %. Se aplica a la ND/NC por diferencia de cambio.">
+              <Input id="fxVat" type="number" inputMode="decimal" step="any" min={0} max={100} value={fxVat} onChange={(e) => setFxVat(e.target.value)} />
+            </Field>
+          ) : null}
           {baseCurrency !== "USD" ? (
             <Field label="Moneda del pago" htmlFor="payCurrency" hint={payInBase ? undefined : "Los dólares se pasan a pesos al tipo de cambio del día del pago y cancelan facturas en pesos."}>
               <Select id="payCurrency" value={currency} onChange={(e) => setCurrency(e.target.value)}>
@@ -304,7 +317,11 @@ export function PaymentForm({
                         const next = { ...a };
                         if (e.target.checked) {
                           const free = Math.max(0, paidBase - appliedBase);
-                          next[o.id] = String(o.currency === baseCurrency && free > 0 ? Math.min(o.pending, Math.round(free * 100) / 100) : o.pending);
+                          if (o.currency === baseCurrency && o.usd_rate && fx > 0) {
+                            // Pesos al TC del pago para cancelar los dólares pendientes.
+                            const due = r2(usdPendingOf(o) * fx);
+                            next[o.id] = String(free > 0 ? Math.min(due, r2(free)) : due);
+                          } else next[o.id] = String(o.currency === baseCurrency && free > 0 ? Math.min(o.pending, Math.round(free * 100) / 100) : o.pending);
                         } else delete next[o.id];
                         return next;
                       })
@@ -338,16 +355,16 @@ export function PaymentForm({
                         }}
                       >
                         <input type="checkbox" tabIndex={-1} aria-hidden className="pointer-events-none size-5 accent-[var(--primary)]" checked={!!settle[o.id]} readOnly />
-                        Saldar con diferencia de cambio (ND/NC)
+                        Cancelar todos los dólares pendientes (pesos al TC del pago)
                       </span>
                     ) : null}
                   </div>
                   {checked && row?.settlement ? (
                     <div className="text-right text-sm tabular">
                       <p>Cancela {formatMoney(row.settlement.arsToSettle, baseCurrency)}</p>
-                      {row.settlement.note ? (
+                      {row.note ? (
                         <Badge variant="accent">
-                          {row.settlement.difference > 0 ? "ND" : "NC"} dif. cambio {formatMoney(row.settlement.note.total, baseCurrency)}
+                          {row.note.type.startsWith("nota_debito") ? "ND" : "NC"} dif. cambio {formatMoney(row.note.total, baseCurrency)}
                         </Badge>
                       ) : (
                         <span className="text-muted-foreground">Sin diferencia</span>
@@ -364,10 +381,43 @@ export function PaymentForm({
                       onChange={(e) => setApplied((a) => ({ ...a, [o.id]: e.target.value }))}
                     />
                   ) : null}
-                  {row?.diff && !row.diff.isZero ? (
-                    <Badge variant="accent">
-                      {row.diff.type === "nota_debito_venta" ? "ND" : "NC"} dif. cambio {formatMoney(row.diff.total, baseCurrency)}
-                    </Badge>
+                  {checked && row?.fxb && !row.settlement ? (
+                    <div className="text-right text-sm tabular">
+                      <p>Cancela {formatMoney(row.base, baseCurrency)}</p>
+                      {row.note ? (
+                        <Badge variant="accent">
+                          {row.note.type.startsWith("nota_debito") ? "ND" : "NC"} dif. cambio {formatMoney(row.note.total, baseCurrency)}
+                        </Badge>
+                      ) : (
+                        <span className="text-muted-foreground">Sin diferencia</span>
+                      )}
+                    </div>
+                  ) : null}
+                  {checked && row?.fxb ? (
+                    <div className="w-full rounded-md bg-secondary p-3 text-sm tabular" data-testid="fx-breakdown">
+                      <p className="mb-1 font-medium">Diferencia de cambio + IVA · {DOC_TYPES[o.type].short} {o.letter} {formatDocNumber(o.point_of_sale, o.number)}</p>
+                      <ol className="list-decimal space-y-0.5 pl-5">
+                        <li>Diferencia cotización = {formatNumber(row.fxb.destRate, 2)} − {formatNumber(row.fxb.originRate, 2)} = <strong>{formatNumber(row.fxb.rateDiff, 2)}</strong></li>
+                        <li>Diferencia de cambio (neto) = {formatNumber(row.fxb.rateDiff, 2)} × USD {formatNumber(row.fxb.usdNet, 2)} (neto) = <strong>{formatMoney(row.fxb.net, baseCurrency)}</strong></li>
+                        <li>IVA diferencia de cambio = {formatMoney(row.fxb.net, baseCurrency)} × {formatNumber(row.fxb.vatRate, 2)}% = <strong>{formatMoney(row.fxb.vat, baseCurrency)}</strong></li>
+                        <li>
+                          Total diferencia de cambio = <strong>{formatMoney(row.fxb.total, baseCurrency)}</strong> → {FX_DIFF_ACCOUNT}
+                          {row.note ? (
+                            <>
+                              {" "}
+                              · se emite <strong>{row.note.type.startsWith("nota_debito") ? "Nota de débito" : "Nota de crédito"}</strong>
+                              {side === "venta" ? (row.fxb.total > 0 ? " (a favor de la empresa)" : " (a favor del cliente)") : ""}
+                            </>
+                          ) : (
+                            " · sin diferencia, no se emite nota"
+                          )}
+                        </li>
+                        <li>Pesos a cotización destino + IVA DC = USD {formatNumber(row.fxb.usdNet, 2)} × {formatNumber(row.fxb.destRate, 2)} + {formatMoney(row.fxb.vat, baseCurrency)} = <strong>{formatMoney(row.fxb.pesified, baseCurrency)}</strong></li>
+                      </ol>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        USD cancelados con IVA: {formatNumber(row.fxb.usdGross, 2)} · pesos a cobrar/pagar por esta factura al TC destino: {formatMoney(row.fxb.cashArs, baseCurrency)}
+                      </p>
+                    </div>
                   ) : null}
                 </label>
               );

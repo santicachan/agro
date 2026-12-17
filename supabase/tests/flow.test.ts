@@ -87,7 +87,8 @@ describe("flujo comercial completo", () => {
     }, [inv]));
     const [nd] = await q<{ id: string; type: string; total: string; concept: string; letter: string }>(`select id, type, total, concept, letter from documents where concept = 'diferencia_cambio'`);
     expect(nd).toMatchObject({ type: "nota_debito_venta", total: "88125.00", letter: "A" });
-    expect((await q(`select count(*)::int n from document_lines where document_id = $1`, [nd.id]))[0].n).toBe(2);
+    expect((await q(`select count(*)::int n from document_lines where document_id = $1`, [nd.id]))[0].n).toBe(1);
+    expect((await q(`select meta->>'account' a from documents where id = $1`, [nd.id]))[0].a).toBe("DEUDORES DIF.CAMBIO");
     expect(await pending(invoice)).toBe(0);
     expect(await pending(nd.id)).toBe(0);
     expect(await pending(receipt)).toBe(0);
@@ -232,19 +233,25 @@ describe("flujo comercial completo", () => {
       type: "factura_venta", issueDate: "2026-12-05", currency: "ARS", fxRate: 1, usdRate: 1000, lines: [{ description: "Glifosato", quantity: 1, unitPrice: 1_000_000, vatRate: 21 }],
     }));
     const base: InvoiceForPayment = { id: fv, type: "factura_venta", letter: "A", point_of_sale: 1, number: 20, currency: "ARS", fx_rate: 1, total: 1_210_000, lines: [{ vat_rate: 21, net: 1_000_000 }], usd_rate: 1000 };
-    // USD 500 at 1.100 → $550.000 applied; the rest stays pending in pesos.
-    await rpc(buildPaymentRpc(ORG(), party, {
+    // USD 500 at 1.100 → $550.000 cobrados. La diferencia se factura en el mismo cobro parcial:
+    // USD 500 / 1,21 = 413,2231 neto × (1.100 − 1.000) = 41.322,31 + IVA 21 % 8.677,69 = ND 50.000.
+    const r1 = await rpc(buildPaymentRpc(ORG(), party, {
       type: "recibo", issueDate: "2026-12-06", fxRate: 1100, currency: "USD", items: [{ method: "efectivo", amount: 500 }], applications: [{ invoiceId: fv, amount: 550_000 }],
     }, [base]));
-    expect(await pending(fv)).toBe(660_000);
-    // Settle the remaining USD 710 at 1.200 = $852.000 → ND $192.000.
+    const notes1 = await q<{ id: string; type: string; net: string; vat: string; total: string }>(`select id, type, net, vat, total from documents where source_document_id = $1 and concept = 'diferencia_cambio'`, [fv]);
+    expect(notes1).toHaveLength(1);
+    expect(notes1[0]).toMatchObject({ type: "nota_debito_venta", net: "41322.31", vat: "8677.69", total: "50000.00" });
+    expect(await pending(fv)).toBe(710_000); // 710 USD pendientes × TC origen 1.000
+    expect(await pending(r1)).toBe(0);
+    expect(await balance(p2)).toBe(710_000);
+    // Salda los USD 710 restantes a 1.200 = $852.000 → ND 710 × 200 = $142.000.
     const r2 = await rpc(buildPaymentRpc(ORG(), party, {
       type: "recibo", issueDate: "2026-12-07", fxRate: 1200, currency: "USD", items: [{ method: "transferencia", amount: 710 }], applications: [{ invoiceId: fv, amount: 0, settle: true }],
-    }, [{ ...base, pending: 660_000, usd_paid: 500 }]));
-    const [nd] = await q<{ id: string; type: string; total: string }>(`select id, type, total from documents where source_document_id = $1 and concept = 'diferencia_cambio'`, [fv]);
-    expect(nd).toMatchObject({ type: "nota_debito_venta", total: "192000.00" });
+    }, [{ ...base, pending: 710_000, usd_paid: 500 }]));
+    const nds = await q<{ id: string; type: string; total: string }>(`select id, type, total from documents where source_document_id = $1 and concept = 'diferencia_cambio' order by issue_date`, [fv]);
+    expect(nds.map((n) => n.total)).toEqual(["50000.00", "142000.00"]);
     expect(await pending(fv)).toBe(0);
-    expect(await pending(nd.id)).toBe(0);
+    for (const n of nds) expect(await pending(n.id)).toBe(0);
     expect(await pending(r2)).toBe(0);
     expect(await balance(p2)).toBe(0);
 
@@ -346,5 +353,92 @@ describe("mejoras de la junta", () => {
     await asGuest();
     expect((await q(`select count(*)::int n from documents`))[0].n).toBe(0);
     await asOwner();
+  });
+});
+
+describe("diferencia de cambio + IVA por cobro (lógica JC)", () => {
+  const mkParty = async (name: string, kind = "customer") =>
+    (await q<{ id: string }>(`insert into parties(org_id,kind,name,tax_condition) values ($1,$2,$3,'RI') returning id`, [org, kind, name]))[0].id;
+
+  it("factura en USD: cobro parcial y luego total, cada uno con su ND etiquetada DEUDORES DIF.CAMBIO", async () => {
+    const p = await mkParty("Cliente Parcial");
+    const party = { id: p, tax_condition: "RI" as const };
+    // USD 1.210 (neto 1.000 + 21 %) a TC 1.000
+    const fv = await rpc(buildDocumentRpc(ORG(), party, {
+      type: "factura_venta", issueDate: "2026-12-10", currency: "USD", fxRate: 1000, lines: [{ description: "Glifosato", quantity: 1, unitPrice: 1000, vatRate: 21 }],
+    }));
+    const inv = (pending: number): InvoiceForPayment => ({ id: fv, type: "factura_venta", letter: "A", point_of_sale: 1, number: 50, currency: "USD", fx_rate: 1000, total: 1210, pending, lines: [{ vat_rate: 21, net: 1000 }] });
+    // Cobro parcial USD 605 a TC 1.100 → ND: 500 neto × 100 = 50.000 + IVA 10.500 = 60.500
+    const r1 = await rpc(buildPaymentRpc(ORG(), party, {
+      type: "recibo", issueDate: "2026-12-11", fxRate: 1100, items: [{ method: "transferencia", amount: 605 * 1100 }], applications: [{ invoiceId: fv, amount: 605 }],
+    }, [inv(1210)]));
+    let notes = await q<{ id: string; type: string; net: string; vat: string; total: string; account: string; usd: string }>(
+      `select id, type, net, vat, total, meta->>'account' account, meta->>'usdNet' usd from documents where source_document_id = $1 and concept = 'diferencia_cambio' order by created_at`, [fv]);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ type: "nota_debito_venta", net: "50000.00", vat: "10500.00", total: "60500.00", account: "DEUDORES DIF.CAMBIO" });
+    expect(await pending(fv)).toBe(605);
+    expect(await pending(r1)).toBe(0);
+    expect(await balance(p)).toBe(605 * 1000);
+    // Saldo USD 605 a TC 1.050 → ND 500 × 50 = 25.000 + 5.250 = 30.250
+    const r2 = await rpc(buildPaymentRpc(ORG(), party, {
+      type: "recibo", issueDate: "2026-12-12", fxRate: 1050, items: [{ method: "transferencia", amount: 605 * 1050 }], applications: [{ invoiceId: fv, amount: 605 }],
+    }, [inv(605)]));
+    notes = await q(`select id, type, net, vat, total, meta->>'account' account from documents where source_document_id = $1 and concept = 'diferencia_cambio' order by created_at`, [fv]);
+    expect(notes).toHaveLength(2);
+    expect(notes[1]).toMatchObject({ type: "nota_debito_venta", total: "30250.00", account: "DEUDORES DIF.CAMBIO" });
+    expect(await pending(fv)).toBe(0);
+    expect(await pending(r2)).toBe(0);
+    expect(await balance(p)).toBe(0);
+  });
+
+  it("factura en USD: cobro a TC menor → NC; compra a TC mayor → ND del proveedor", async () => {
+    const p = await mkParty("Cliente NC");
+    const party = { id: p, tax_condition: "RI" as const };
+    const fv = await rpc(buildDocumentRpc(ORG(), party, {
+      type: "factura_venta", issueDate: "2026-12-10", currency: "USD", fxRate: 1500, lines: [{ description: "Semilla", quantity: 1, unitPrice: 1000, vatRate: 21 }],
+    }));
+    await rpc(buildPaymentRpc(ORG(), party, {
+      type: "recibo", issueDate: "2026-12-11", fxRate: 1450, items: [{ method: "transferencia", amount: 1210 * 1450 }], applications: [{ invoiceId: fv, amount: 1210 }],
+    }, [{ id: fv, type: "factura_venta", letter: "A", point_of_sale: 1, number: 51, currency: "USD", fx_rate: 1500, total: 1210, pending: 1210, lines: [{ vat_rate: 21, net: 1000 }] }]));
+    const [nc] = await q<{ type: string; net: string; vat: string; total: string }>(`select type, net, vat, total from documents where source_document_id = $1 and concept = 'diferencia_cambio'`, [fv]);
+    expect(nc).toMatchObject({ type: "nota_credito_venta", net: "50000.00", vat: "10500.00", total: "60500.00" });
+    expect(await balance(p)).toBe(0);
+
+    const sp = await mkParty("Proveedor DC", "supplier");
+    const fc = await rpc(buildDocumentRpc(ORG(), { id: sp, tax_condition: "RI" }, {
+      type: "factura_compra", issueDate: "2026-12-10", currency: "USD", fxRate: 1500, number: 777, lines: [{ description: "Urea", quantity: 1, unitPrice: 1000, vatRate: 21 }],
+    }));
+    await rpc(buildPaymentRpc(ORG(), { id: sp, tax_condition: "RI" }, {
+      type: "orden_pago", issueDate: "2026-12-11", fxRate: 1560, items: [{ method: "transferencia", amount: 605 * 1560 }], applications: [{ invoiceId: fc, amount: 605 }],
+    }, [{ id: fc, type: "factura_compra", letter: "A", point_of_sale: 1, number: 777, currency: "USD", fx_rate: 1500, total: 1210, pending: 1210, lines: [{ vat_rate: 21, net: 1000 }] }]));
+    const [ndc] = await q<{ type: string; total: string }>(`select type, total from documents where source_document_id = $1 and concept = 'diferencia_cambio'`, [fc]);
+    expect(ndc).toMatchObject({ type: "nota_debito_compra", total: "36300.00" }); // 500 × 60 × 1,21
+    expect(await pending(fc)).toBe(605);
+    expect(await balance(sp)).toBe(-605 * 1500);
+  });
+
+  it("factura en pesos pactada a TC: cobro parcial a TC menor emite NC imputada y deja el saldo al TC origen", async () => {
+    const p = await mkParty("Cliente Pesos");
+    const party = { id: p, tax_condition: "RI" as const };
+    const fv = await rpc(buildDocumentRpc(ORG(), party, {
+      type: "factura_venta", issueDate: "2026-12-10", currency: "ARS", fxRate: 1, usdRate: 1000, lines: [{ description: "Glifosato", quantity: 1, unitPrice: 1_000_000, vatRate: 21 }],
+    }));
+    const base: InvoiceForPayment = { id: fv, type: "factura_venta", letter: "A", point_of_sale: 1, number: 60, currency: "ARS", fx_rate: 1, total: 1_210_000, lines: [{ vat_rate: 21, net: 1_000_000 }], usd_rate: 1000 };
+    // USD 605 a 900 → $544.500 cobrados; NC 500 × 100 + IVA = 60.500
+    const r1 = await rpc(buildPaymentRpc(ORG(), party, {
+      type: "recibo", issueDate: "2026-12-11", fxRate: 900, items: [{ method: "transferencia", amount: 544_500 }], applications: [{ invoiceId: fv, amount: 544_500 }],
+    }, [{ ...base, pending: 1_210_000, usd_paid: 0 }]));
+    const [nc] = await q<{ id: string; type: string; total: string }>(`select id, type, total from documents where source_document_id = $1 and concept = 'diferencia_cambio'`, [fv]);
+    expect(nc).toMatchObject({ type: "nota_credito_venta", total: "60500.00" });
+    expect(await pending(fv)).toBe(605_000); // 605 USD × 1.000
+    expect(await pending(r1)).toBe(0);
+    expect(await balance(p)).toBe(605_000);
+    // Resto USD 605 a 900 → NC 60.500, factura saldada
+    const r2 = await rpc(buildPaymentRpc(ORG(), party, {
+      type: "recibo", issueDate: "2026-12-12", fxRate: 900, items: [{ method: "transferencia", amount: 544_500 }], applications: [{ invoiceId: fv, amount: 544_500 }],
+    }, [{ ...base, pending: 605_000, usd_paid: 605 }]));
+    expect(await pending(fv)).toBe(0);
+    expect(await pending(r2)).toBe(0);
+    expect(await balance(p)).toBe(0);
   });
 });

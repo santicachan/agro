@@ -97,6 +97,12 @@ export default async function DocumentPage({
   const arcaErrors: string[] = sp.arca_errors ? (JSON.parse(sp.arca_errors) as string[]) : [];
   const fx = (doc.meta ?? {}) as {
     invoiceFx?: number;
+    formula?: string;
+    account?: string;
+    rateDiff?: number;
+    usdNet?: number;
+    vatRate?: number;
+    pesified?: number;
     paymentFx?: number;
     appliedForeign?: number;
     invoiceCurrency?: string;
@@ -232,6 +238,20 @@ export default async function DocumentPage({
                   Liquidación de la diferencia de cambio: la factura se pactó a TC {formatNumber(Number(fx.invoiceFx), 2)} y se saldó a TC {formatNumber(Number(fx.paymentFx), 2)}. El
                   cliente {doc.type.startsWith("nota_debito") ? "debe más" : "debe menos"} pesos por la variación del tipo de cambio.
                 </p>
+              </div>
+            ) : doc.concept === "diferencia_cambio" && fx.formula === "jc_v2" ? (
+              <div className="flex items-start gap-3 rounded-lg bg-secondary p-3 text-sm">
+                <ArrowLeftRight className="mt-0.5 size-5 shrink-0" aria-hidden />
+                <div className="tabular">
+                  <p className="font-medium">Diferencia de cambio + IVA · cuenta {fx.account ?? "DEUDORES DIF.CAMBIO"}</p>
+                  <ol className="list-decimal pl-5">
+                    <li>Diferencia cotización = {formatNumber(Number(fx.paymentFx), 2)} − {formatNumber(Number(fx.invoiceFx), 2)} = {formatNumber(Number(fx.rateDiff), 2)}</li>
+                    <li>Diferencia de cambio (neto) = USD {formatNumber(Number(fx.usdNet), 2)} neto × diferencia = {formatMoney(Number(doc.net), cur)}</li>
+                    <li>IVA diferencia de cambio ({formatNumber(Number(fx.vatRate ?? 21), 2)} %) = {formatMoney(Number(doc.vat), cur)}</li>
+                    <li>Total = {formatMoney(Number(doc.total), cur)}</li>
+                    <li>Pesos a cotización destino + IVA DC = {formatMoney(Number(fx.pesified), cur)}</li>
+                  </ol>
+                </div>
               </div>
             ) : doc.concept === "diferencia_cambio" && fx.invoiceFx ? (
               <div className="flex items-start gap-3 rounded-lg bg-secondary p-3 text-sm">
@@ -430,7 +450,7 @@ export default async function DocumentPage({
                 <CardTitle className="flex items-center gap-2 text-base">
                   <ArrowLeftRight className="size-5" aria-hidden /> Diferencia de cambio
                 </CardTitle>
-                <CardDescription>Factura en pesos pactada a TC {formatNumber(usdInfo.usd_rate, 2)}. Lo que no se cubre por la variación del dólar queda pendiente hasta saldarla.</CardDescription>
+                <CardDescription>Factura en pesos pactada a TC {formatNumber(usdInfo.usd_rate, 2)}. Cada cobro (parcial o total) a otro TC emite la ND/NC por diferencia de cambio + IVA 21 %, imputada a DEUDORES DIF.CAMBIO.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-sm">
                 <dl className="grid grid-cols-2 gap-3">
@@ -440,12 +460,12 @@ export default async function DocumentPage({
                   <Item label="Pesos pendientes" value={formatMoney(pending ?? 0, cur)} />
                 </dl>
                 <div className="rounded-lg bg-secondary p-3">
-                  <p className="font-medium">Vista previa si se salda hoy (TC BCRA {formatNumber(todayRate!.rate, 2)})</p>
+                  <p className="font-medium">Vista previa si se cancelan hoy los dólares pendientes (TC BCRA {formatNumber(todayRate!.rate, 2)})</p>
                   <p className="tabular">Pesos para saldar: {formatMoney(settlement.arsToSettle, cur)}</p>
                   {settlement.note ? (
                     <p className="tabular">
                       {settlement.difference > 0 ? "Nota de débito" : "Nota de crédito"} por diferencia de cambio: <strong>{formatMoney(settlement.note.total, cur)}</strong>
-                      {settlement.note.vat ? ` (IVA ${formatMoney(settlement.note.vat, cur)})` : ""}
+                      {settlement.note.vat ? ` (neto ${formatMoney(settlement.note.net, cur)} + IVA ${formatMoney(settlement.note.vat, cur)})` : ""}
                     </p>
                   ) : (
                     <p>Sin diferencia de cambio.</p>

@@ -233,18 +233,28 @@ export async function usdSettlementInfo(ctx: OrgContext, ids: string[]) {
     ctx.supabase.from("documents").select("id, usd_rate, currency").in("id", ids).eq("org_id", ctx.org.id),
     ctx.supabase
       .from("applications")
-      .select("invoice_document_id, amount, payer:documents!applications_payment_document_id_fkey(usd_rate, concept)")
+      .select("invoice_document_id, amount, payer:documents!applications_payment_document_id_fkey(usd_rate, concept, meta)")
       .in("invoice_document_id", ids)
       .eq("org_id", ctx.org.id),
   ]);
   for (const d of docs ?? []) {
     const rate = d.currency === ctx.org.base_currency && Number(d.usd_rate) > 0 ? Number(d.usd_rate) : null;
-    const mine = (apps ?? []).filter((a) => a.invoice_document_id === d.id) as unknown as { amount: number; payer: { usd_rate: number | null; concept: string | null } | null }[];
+    const mine = (apps ?? []).filter((a) => a.invoice_document_id === d.id) as unknown as {
+      amount: number;
+      payer: { usd_rate: number | null; concept: string | null; meta: { fxUsd?: Record<string, number> } | null } | null;
+    }[];
+    // Cobros nuevos guardan los USD cancelados en meta.fxUsd (la imputación puede estar al TC de origen).
+    const stored = (a: (typeof mine)[number]) => {
+      const v = a.payer?.meta?.fxUsd?.[d.id as string];
+      return v != null && Number.isFinite(Number(v)) ? Number(v) : null;
+    };
     const paid = rate
-      ? usdCancelled(
-          mine.filter((a) => a.payer?.concept !== "diferencia_cambio").map((a) => ({ amount: Number(a.amount), paymentRate: a.payer?.usd_rate ? Number(a.payer.usd_rate) : null })),
-          rate,
-        )
+      ? mine
+          .filter((a) => a.payer?.concept !== "diferencia_cambio")
+          .reduce(
+            (s, a) => s + (stored(a) ?? usdCancelled([{ amount: Number(a.amount), paymentRate: a.payer?.usd_rate ? Number(a.payer.usd_rate) : null }], rate)),
+            0,
+          )
       : 0;
     out.set(d.id as string, { usd_rate: rate, usd_paid: Math.round(paid * 100) / 100 });
   }

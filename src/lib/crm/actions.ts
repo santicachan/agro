@@ -8,7 +8,7 @@ import { friendlyDbError } from "@/lib/billing/plans";
 import { arcaPreflight, buildFECAERequest, getEInvoicingProvider, isArcaConfigured, type ArcaDocument } from "./arca";
 import { computeTotals, formatCuit, isValidCuit } from "./documents";
 import { chequeAdjustment } from "./cheque-adjustments";
-import { fxSettlement } from "./fx-settlement";
+import { FX_DIFF_ACCOUNT, fxDifference, fxSettlement } from "./fx-settlement";
 import { CHEQUE_METHODS, DOC_PAYMENT_METHODS, ND_REASONS, PAYMENT_METHODS, WITHHOLDING_TYPES, buildDocumentRpc, buildPaymentRpc, letterFor } from "./payloads";
 import { parseIssuerInvoiceNumber } from "./issuer-number";
 import { notifyGuestsOfDocument } from "./notify";
@@ -337,6 +337,8 @@ const paymentSchema = z.object({
     .refine((xs) => xs.every((a) => a.settle || a.amount > 0), "Indicá el importe a cancelar"),
   /** Generate ND/NC for exchange differences on foreign-currency invoices. */
   autoFxNotes: z.boolean().default(true),
+  /** IVA sobre la diferencia de cambio (default 21 %). */
+  fxVatRate: z.coerce.number().min(0).max(100).optional(),
 });
 
 export type PaymentPayload = z.input<typeof paymentSchema>;
@@ -661,6 +663,7 @@ export async function settleFxDifference(formData: FormData) {
   if (s!.usdPending > 0.01) back("error=" + encodeURIComponent(`Quedan USD ${s!.usdPending} por cancelar: registralos con un cobro/pago marcando “Saldar con diferencia de cambio”.`));
   if (!s!.note || s!.difference >= 0) back("error=" + encodeURIComponent("No hay diferencia de cambio para liquidar"));
   const note = s!.note!;
+  const fxb = fxDifference({ side, originRate: Number(info.get(id)?.usd_rate), destRate: rate!, usdGross: s!.usdPending });
   const label = `${inv!.letter ?? ""} ${String(inv!.point_of_sale).padStart(5, "0")}-${String(inv!.number).padStart(8, "0")}`.trim();
   const ledger = inv!.ledger === "gestion" ? "gestion" : "blanco";
   const { error } = await supabase.rpc("create_document", {
@@ -681,7 +684,19 @@ export async function settleFxDifference(formData: FormData) {
       status: "issued",
       source_document_id: id,
       concept: "diferencia_cambio",
-      meta: { mode: "liquidacion", invoiceFx: info.get(id)?.usd_rate, paymentFx: rate, pendingArs: Number(bal?.pending ?? 0) },
+      meta: {
+        mode: "liquidacion",
+        account: FX_DIFF_ACCOUNT,
+        formula: "jc_v2",
+        invoiceFx: info.get(id)?.usd_rate,
+        paymentFx: rate,
+        rateDiff: fxb?.rateDiff,
+        usdGross: fxb?.usdGross,
+        usdNet: fxb?.usdNet,
+        vatRate: fxb?.vatRate ?? 21,
+        pesified: fxb?.pesified,
+        pendingArs: Number(bal?.pending ?? 0),
+      },
       notes: `Diferencia de cambio s/ ${label}: saldo en pesos sin deuda en dólares`,
     },
     p_lines: note.lines.map((l) => ({ description: `Diferencia de cambio s/ ${label} (IVA ${l.rate}%)`, quantity: 1, unit: "u", unit_price: l.net, vat_rate: l.rate, net: l.net, vat: l.vat })),

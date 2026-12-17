@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader, Table, Td, Th } from "@/components/ui/misc";
 import { CurrencyToggle, LedgerTabs } from "@/components/crm/ledger-tabs";
@@ -40,7 +41,15 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Cuentas corrientes" description="Blanco y Gestión por separado, y la Marmolada para conciliar las cuentas en común." />
+      <PageHeader
+        title="Cuentas corrientes"
+        description="Blanco y Gestión por separado, y la Marmolada para conciliar las cuentas en común."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/app/cuentas/diferencia-cambio">DEUDORES DIF.CAMBIO</Link>
+          </Button>
+        }
+      />
       <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <LedgerTabs base="/app/cuentas" current={view} params={{ moneda: params.moneda }} />
         <CurrencyToggle base="/app/cuentas" current={currency} baseCurrency={base} params={params} />

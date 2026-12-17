@@ -2,8 +2,8 @@
  * Pure builders for the `create_document` RPC. Shared by the server actions and
  * the demo seed script so both produce exactly the same documents.
  */
-import { DOC_TYPES, computeTotals, exchangeDifferenceByRate, invoiceLetter, type DocType, type LineInput, type TaxCondition } from "./documents";
-import { fxSettlement } from "./fx-settlement";
+import { DOC_TYPES, computeTotals, invoiceLetter, type DocType, type LineInput, type TaxCondition } from "./documents";
+import { FX_DIFF_ACCOUNT, fxDifference, fxDifferenceNote } from "./fx-settlement";
 import { ledgerLetter, type Ledger } from "./ledger";
 
 export interface OrgInfo {
@@ -255,6 +255,8 @@ export interface PaymentInput {
    */
   applications: { invoiceId: string; amount: number; settle?: boolean }[];
   autoFxNotes?: boolean;
+  /** IVA sobre la diferencia de cambio (default 21). */
+  fxVatRate?: number;
   number?: number | null;
   pointOfSale?: number;
   meta?: Record<string, unknown>;
@@ -289,6 +291,7 @@ export function buildPaymentRpc(org: OrgInfo, party: PartyInfo, p: PaymentInput,
   const total = r2(items.reduce((s, i) => s + i.ars, 0));
   const paidForeign = r2(p.items.reduce((s, i) => s + i.amount, 0));
   const fxNotes: unknown[] = [];
+  const fxUsd: Record<string, number> = {};
   let consumed = 0;
   const applications = p.applications.map((a) => {
     const inv = invoices.find((i) => i.id === a.invoiceId);
@@ -296,102 +299,95 @@ export function buildPaymentRpc(org: OrgInfo, party: PartyInfo, p: PaymentInput,
     const foreign = inv.currency !== base;
     const isInvoice = inv.type === "factura_venta" || inv.type === "factura_compra" || inv.type === "nota_debito_venta" || inv.type === "nota_debito_compra";
 
-    // Liquidación: cancel the dollar value of a peso invoice + ND/NC for the difference.
-    if (a.settle && !foreign) {
-      if (!isInvoice) throw new Error("Solo se liquidan facturas y notas de débito");
-      const byRate = new Map<number, number>();
-      for (const l of inv.lines) byRate.set(Number(l.vat_rate), (byRate.get(Number(l.vat_rate)) ?? 0) + Number(l.net));
-      const s = fxSettlement({
+    // Diferencia de cambio + IVA, en cada cobro/pago (parcial o total) de una factura en USD
+    // o en pesos pactada a un TC.
+    const originRate = foreign ? Number(inv.fx_rate) : Number(inv.usd_rate ?? 0);
+    const pendingInv = Number(inv.pending ?? inv.total);
+    const usdTracked = !foreign && originRate > 0 && isInvoice;
+    const usdPending = usdTracked ? Math.max(0, Number(inv.total) / originRate - Number(inv.usd_paid ?? 0)) : 0;
+    if ((foreign || usdTracked) && isInvoice && p.autoFxNotes !== false && originRate > 0 && p.fxRate > 0 && (a.settle || a.amount > 0)) {
+      let usdGross: number;
+      if (foreign) usdGross = Math.min(a.amount, pendingInv);
+      else if (a.settle) usdGross = usdPending;
+      else usdGross = Math.min(a.amount / p.fxRate, usdPending);
+      usdGross = Math.max(0, usdGross);
+      const b = fxDifference({
         side,
-        totalArs: Number(inv.total),
-        pendingArs: Number(inv.pending ?? inv.total),
-        invoiceRate: Number(inv.usd_rate),
-        usdPaid: Number(inv.usd_paid ?? 0),
-        paymentRate: p.fxRate,
-        vatBases: [...byRate].map(([rate, b]) => ({ rate, base: b })),
+        originRate,
+        destRate: p.fxRate,
+        usdGross,
+        vatRate: p.fxVatRate,
       });
-      if (!s) throw new Error(`El comprobante ${docLabel(inv)} no tiene tipo de cambio para liquidar la diferencia`);
-      const pendingArs = Number(inv.pending ?? inv.total);
-      if (s.note) {
-        const debit = s.difference > 0;
+      const note = fxDifferenceNote(side, b);
+      const full = !foreign && usdGross >= usdPending - 0.005;
+      if (note && b) {
+        const debit = b.total > 0;
+        // Factura en pesos: la ND la cobra el mismo recibo (modo liquidación); la NC se imputa a la factura.
+        const link = usdTracked ? (debit ? { mode: "liquidacion" } : { apply: inv.id }) : {};
         fxNotes.push({
-          ...(debit ? {} : { apply_to: inv.id }),
+          ...("apply" in link ? { apply_to: link.apply } : {}),
           doc: {
-            type: s.note.type,
-            letter: letterFor(s.note.type, org, party, ledger),
+            type: note.type,
+            letter: letterFor(note.type, org, party, ledger),
             point_of_sale: side === "venta" ? inv.point_of_sale : 1,
             issue_date: p.issueDate,
             currency: base,
             fx_rate: 1,
             usd_rate: p.fxRate,
-            net: s.note.net,
-            vat: s.note.vat,
-            total: s.note.total,
+            net: note.net,
+            vat: note.vat,
+            total: note.total,
             status: "issued",
             source_document_id: inv.id,
             concept: "diferencia_cambio",
-            meta: { mode: "liquidacion", invoiceFx: Number(inv.usd_rate), paymentFx: p.fxRate, usdPending: s.usdPending, pendingArs },
-            notes: `Diferencia de cambio s/ ${docLabel(inv)}: USD ${s.usdPending} · TC ${inv.usd_rate} → ${p.fxRate}`,
+            meta: {
+              ...("mode" in link ? { mode: link.mode } : {}),
+              account: FX_DIFF_ACCOUNT,
+              formula: "jc_v2",
+              invoiceFx: originRate,
+              paymentFx: p.fxRate,
+              rateDiff: b.rateDiff,
+              usdGross: b.usdGross,
+              usdNet: b.usdNet,
+              usdCancelled: b.usdNet,
+              vatRate: b.vatRate,
+              fxNet: Math.abs(b.net),
+              fxVat: Math.abs(b.vat),
+              pesified: b.pesified,
+              partial: foreign ? usdGross < pendingInv - 0.005 : !full,
+              invoiceCurrency: inv.currency,
+            },
+            notes: `Diferencia de cambio s/ ${docLabel(inv)}: USD ${b.usdNet} (neto) × (TC ${p.fxRate} − ${originRate}) + IVA ${b.vatRate}% · ${FX_DIFF_ACCOUNT}`,
           },
-          lines: s.note.lines.map((l) => ({
-            description: `Diferencia de cambio s/ ${docLabel(inv)} (IVA ${l.rate}%)`,
-            quantity: 1,
-            unit: "u",
-            unit_price: l.net,
-            vat_rate: l.rate,
-            net: l.net,
-            vat: l.vat,
-          })),
+          lines: [
+            {
+              description: `Diferencia de cambio s/ ${docLabel(inv)} · USD ${b.usdNet} neto × (${p.fxRate} − ${originRate}) · ${FX_DIFF_ACCOUNT}`,
+              quantity: 1,
+              unit: "u",
+              unit_price: note.net,
+              vat_rate: note.vatRate,
+              net: note.net,
+              vat: note.vat,
+            },
+          ],
         });
       }
-      // ND: the receipt pays the invoice pending + the ND. NC: it pays what is left after the NC.
-      const applied = s.difference > 0 ? pendingArs : s.arsToSettle;
-      consumed += s.arsToSettle;
-      return { invoice_document_id: a.invoiceId, amount: r2(applied), fx_rate: 1 };
-    }
-
-    // Legacy USD invoices cancelled in pesos: automatic ND/NC at payment time.
-    if (foreign && p.autoFxNotes !== false && (inv.type === "factura_venta" || inv.type === "factura_compra")) {
-      const byRate = new Map<number, number>();
-      for (const l of inv.lines) byRate.set(Number(l.vat_rate), (byRate.get(Number(l.vat_rate)) ?? 0) + Number(l.net));
-      const diff = exchangeDifferenceByRate({
-        side,
-        vatBases: [...byRate].map(([rate, b]) => ({ rate, base: b })),
-        foreignTotal: Number(inv.total),
-        appliedForeign: a.amount,
-        invoiceFx: Number(inv.fx_rate),
-        paymentFx: p.fxRate,
-      });
-      if (!diff.isZero) {
-        fxNotes.push({
-          doc: {
-            type: diff.type,
-            letter: letterFor(diff.type, org, party, ledger),
-            point_of_sale: side === "venta" ? inv.point_of_sale : 1,
-            issue_date: p.issueDate,
-            currency: base,
-            fx_rate: 1,
-            net: diff.net,
-            vat: diff.vat,
-            total: diff.total,
-            status: "issued",
-            source_document_id: inv.id,
-            concept: "diferencia_cambio",
-            meta: { invoiceFx: Number(inv.fx_rate), paymentFx: p.fxRate, appliedForeign: a.amount, invoiceCurrency: inv.currency },
-            notes: `Diferencia de cambio s/ ${docLabel(inv)}: USD ${a.amount} · TC ${inv.fx_rate} → ${p.fxRate}`,
-          },
-          lines: diff.lines.map((l) => ({
-            description: `Diferencia de cambio s/ ${docLabel(inv)} (IVA ${l.rate}%)`,
-            quantity: 1,
-            unit: "u",
-            unit_price: l.net,
-            vat_rate: l.rate,
-            net: l.net,
-            vat: l.vat,
-          })),
-        });
+      if (usdTracked) {
+        fxUsd[inv.id] = r2((fxUsd[inv.id] ?? 0) + usdGross);
+        const debit = !!b && b.total > 0;
+        // ND: la factura baja por su valor original (USD × TC origen). NC o sin diferencia: baja por los pesos cobrados;
+        // si es el último cobro y quedan pesos, la NC los cancela.
+        const applied = debit ? (full ? pendingInv : r2(usdGross * originRate)) : r2(usdGross * p.fxRate);
+        consumed += r2(usdGross * p.fxRate);
+        return { invoice_document_id: a.invoiceId, amount: r2(applied), fx_rate: 1 };
+      }
+      if (foreign) {
+        const rate = applicationRate(inv.currency, base, p.fxRate);
+        consumed += a.amount * rate;
+        return { invoice_document_id: a.invoiceId, amount: r2(a.amount), fx_rate: rate };
       }
     }
+    if (a.settle && !foreign) throw new Error(`El comprobante ${docLabel(inv)} no tiene tipo de cambio para liquidar la diferencia`);
     const rate = applicationRate(inv.currency, base, p.fxRate);
     consumed += a.amount * rate;
     return { invoice_document_id: a.invoiceId, amount: r2(a.amount), fx_rate: rate };
@@ -415,7 +411,7 @@ export function buildPaymentRpc(org: OrgInfo, party: PartyInfo, p: PaymentInput,
       notes: p.notes ?? null,
       point_of_sale: p.pointOfSale ?? 1,
       number: p.number ?? null,
-      meta: { ...(inForeign ? { paidCurrency: currency, paidAmount: paidForeign, paymentFx: p.fxRate } : {}), ...(p.meta ?? {}) },
+      meta: { ...(inForeign ? { paidCurrency: currency, paidAmount: paidForeign, paymentFx: p.fxRate } : {}), ...(p.meta ?? {}), ...(Object.keys(fxUsd).length ? { fxUsd } : {}) },
     },
     p_lines: [],
     p_payments: items.map((i) => ({
